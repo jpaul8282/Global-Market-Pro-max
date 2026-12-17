@@ -1,5 +1,6 @@
 package com.example.data
 
+import com.example.util.IbanBicValidator
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 
@@ -11,7 +12,8 @@ class TransactionRepository(
     private val salesTerminalDao: SalesTerminalDao? = null,
     private val inventoryProductDao: InventoryProductDao? = null,
     private val salesTransactionDao: SalesTransactionDao? = null,
-    private val payoutWireDao: PayoutWireDao? = null
+    private val payoutWireDao: PayoutWireDao? = null,
+    private val validatedBankDestinationDao: ValidatedBankDestinationDao? = null
 ) {
     // Legacy / Primary Transactions
     val allTransactions: Flow<List<TransactionEntity>> = transactionDao.getAllTransactions()
@@ -482,6 +484,82 @@ class TransactionRepository(
 
     suspend fun clearAllPayoutWires() {
         payoutWireDao?.clearAllPayoutWires()
+    }
+
+    // ==========================================
+    // Local Validated IBAN & BIC Destination History
+    // ==========================================
+    val validatedBankDestinations: Flow<List<ValidatedBankDestinationEntity>> =
+        validatedBankDestinationDao?.getAllValidatedDestinations() ?: flowOf(emptyList())
+
+    suspend fun recordValidatedBankDestination(
+        label: String = "",
+        bankName: String,
+        accountHolderName: String,
+        iban: String,
+        swiftBic: String,
+        routingNumber: String = "",
+        country: String = "Netherlands",
+        currencyCode: String = "EUR"
+    ): ValidatedBankDestinationEntity? {
+        val dao = validatedBankDestinationDao ?: return null
+        val validation = IbanBicValidator.validateBankWireDetails(
+            bankName = bankName,
+            accountHolderName = accountHolderName,
+            ibanOrAccount = iban,
+            swiftBic = swiftBic
+        )
+        if (!validation.isValid) return null
+
+        val cleanIban = validation.ibanResult.normalizedIban
+        val cleanBic = validation.bicResult.normalizedBic
+        val cleanBank = bankName.trim()
+        val cleanHolder = accountHolderName.trim()
+        val cleanRouting = routingNumber.trim().ifBlank { cleanBic }
+        val cleanCountry = country.trim().ifBlank { "International" }
+        val cleanCurrency = currencyCode.trim().uppercase().take(3).ifBlank { "EUR" }
+        val resolvedLabel = label.trim().ifBlank { "$cleanBank (••••${cleanIban.takeLast(4)})" }
+        val now = System.currentTimeMillis()
+
+        val existing = dao.findByIbanAndBic(cleanIban, cleanBic)
+        return if (existing != null) {
+            val updated = existing.copy(
+                label = if (label.isNotBlank()) label.trim() else existing.label,
+                bankName = cleanBank,
+                accountHolderName = cleanHolder,
+                routingNumber = cleanRouting,
+                country = cleanCountry,
+                currencyCode = cleanCurrency,
+                usageCount = existing.usageCount + 1,
+                lastUsedAt = now
+            )
+            dao.updateDestination(updated)
+            updated
+        } else {
+            val newEntity = ValidatedBankDestinationEntity(
+                label = resolvedLabel,
+                bankName = cleanBank,
+                accountHolderName = cleanHolder,
+                iban = cleanIban,
+                swiftBic = cleanBic,
+                routingNumber = cleanRouting,
+                country = cleanCountry,
+                currencyCode = cleanCurrency,
+                usageCount = 1,
+                validatedAt = now,
+                lastUsedAt = now
+            )
+            val rowId = dao.insertDestination(newEntity)
+            newEntity.copy(id = rowId)
+        }
+    }
+
+    suspend fun deleteValidatedBankDestination(id: Long) {
+        validatedBankDestinationDao?.deleteDestinationById(id)
+    }
+
+    suspend fun clearValidatedBankDestinations() {
+        validatedBankDestinationDao?.clearAllDestinations()
     }
 }
 

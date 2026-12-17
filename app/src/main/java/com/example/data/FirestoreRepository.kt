@@ -272,12 +272,20 @@ open class FirestoreRepository(
     }
 
     open suspend fun savePayoutSetting(setting: FirestorePayoutSetting): Result<Unit> {
-        var path = "users/unauthenticated/payout_settings/active"
+        return savePayoutDestination(destinationId = "active", setting = setting)
+    }
+
+    open suspend fun savePayoutDestination(
+        destinationId: String,
+        setting: FirestorePayoutSetting
+    ): Result<Unit> {
+        var path = "users/unauthenticated/payout_settings/$destinationId"
         return try {
             val uid = requireUserId()
-            path = "users/$uid/payout_settings/active"
+            val docId = sanitizeFirestoreId(destinationId, "dest")
+            path = "users/$uid/payout_settings/$docId"
             val docRef = db.collection("users").document(uid)
-                .collection("payout_settings").document("active")
+                .collection("payout_settings").document(docId)
             val normalizedMethod = setting.selectedMethod.uppercase().takeIf {
                 it in setOf("BANK_WIRE", "PAYPAL", "STRIPE_PAYOUT")
             } ?: "BANK_WIRE"
@@ -337,6 +345,49 @@ open class FirestoreRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.GET, path)
+            Result.failure(e)
+        }
+    }
+
+    open suspend fun listPayoutDestinations(): Result<List<Pair<String, FirestorePayoutSetting>>> {
+        var path = "users/unauthenticated/payout_settings"
+        return try {
+            val uid = requireUserId()
+            path = "users/$uid/payout_settings"
+            val snapshot = db.collection("users").document(uid)
+                .collection("payout_settings").get().await()
+            val items = snapshot.documents
+                .filter { it.id != "active" }
+                .mapNotNull { doc ->
+                    doc.toObject(
+                        FirestorePayoutSetting::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    )?.let { parsed -> doc.id to parsed }
+                }
+            Result.success(items)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.LIST, path)
+            Result.failure(e)
+        }
+    }
+
+    open suspend fun deletePayoutDestination(destinationId: String): Result<Unit> {
+        var path = "users/unauthenticated/payout_settings/$destinationId"
+        return try {
+            val uid = requireUserId()
+            val docId = sanitizeFirestoreId(destinationId, "dest")
+            path = "users/$uid/payout_settings/$docId"
+            db.collection("users").document(uid)
+                .collection("payout_settings").document(docId)
+                .delete()
+                .await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
             Result.failure(e)
         }
     }

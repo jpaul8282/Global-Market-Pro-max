@@ -24,9 +24,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.AccountBalance
+import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
@@ -101,6 +103,7 @@ import com.example.ui.theme.CleanTextMuted
 import com.example.ui.theme.CleanTextPrimary
 import com.example.ui.theme.CleanTextSecondary
 import com.example.util.CurrencyFormatter
+import com.example.util.IbanBicValidator
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -116,11 +119,15 @@ fun PayoutDisbursementModal(
     val scope = rememberCoroutineScope()
 
     val payoutConfig by viewModel.payoutConfig.collectAsStateWithLifecycle()
+    val savedDestinations by viewModel.savedPayoutDestinations.collectAsStateWithLifecycle()
+    val validatedBankHistory by viewModel.validatedBankHistory.collectAsStateWithLifecycle()
+    val selectedSavedDestId by viewModel.selectedSavedDestinationId.collectAsStateWithLifecycle()
     val stripePayoutState by viewModel.stripePayoutState.collectAsStateWithLifecycle()
     val selectedCurrency by viewModel.selectedCurrency.collectAsStateWithLifecycle()
     val currencyFormatter = remember { CurrencyFormatter.DEFAULT }
 
     var activeMethod by remember { mutableStateOf(payoutConfig.selectedMethod) }
+    var showAddDestinationDialog by remember { mutableStateOf(false) }
 
     // Bank wire inputs
     var bankName by remember { mutableStateOf(payoutConfig.bankWire.bankName) }
@@ -154,6 +161,42 @@ fun PayoutDisbursementModal(
     val fee = viewModel.calculatePayoutFee(activeMethod, parsedAmountUsd)
     val netAmountUsd = (parsedAmountUsd - fee).coerceAtLeast(0.0)
     val netConvertedAmount = netAmountUsd * selectedPayoutCurrency.exchangeRate
+    val modalWireValidation = remember(bankName, accountHolder, ibanOrAccount, swiftBic) {
+        IbanBicValidator.validateBankWireDetails(
+            bankName = bankName,
+            accountHolderName = accountHolder,
+            ibanOrAccount = ibanOrAccount,
+            swiftBic = swiftBic
+        )
+    }
+
+    val applyDestinationToModalFields: (SavedPayoutDestination) -> Unit = { dest ->
+        activeMethod = dest.method
+        selectedPayoutCurrency = viewModel.findAnyCurrencyInfo(dest.currencyCode)
+        dest.bankWire?.let { bw ->
+            bankName = bw.bankName
+            accountHolder = bw.accountHolderName
+            ibanOrAccount = bw.accountNumberOrIban
+            swiftBic = bw.swiftBic
+            routingNumber = bw.routingNumber
+            bankCountry = bw.country
+        }
+        dest.payPal?.let { pp ->
+            paypalEmail = pp.paypalEmailOrId
+            paypalRecipient = pp.recipientName
+        }
+    }
+
+    if (showAddDestinationDialog) {
+        AddPayoutDestinationDialog(
+            viewModel = viewModel,
+            initialMethod = activeMethod,
+            onDismiss = { showAddDestinationDialog = false },
+            onDestinationAdded = { added ->
+                applyDestinationToModalFields(added)
+            }
+        )
+    }
 
     Dialog(
         onDismissRequest = { if (!isDisbursing) onDismiss() },
@@ -492,8 +535,81 @@ fun PayoutDisbursementModal(
                         }
                     }
 
+                    SavedPayoutDestinationsStrip(
+                        destinations = savedDestinations,
+                        selectedDestinationId = selectedSavedDestId,
+                        onSelectDestination = { dest ->
+                            stripeInlineError = null
+                            viewModel.selectSavedPayoutDestination(dest.id)
+                            applyDestinationToModalFields(dest)
+                        },
+                        onAddDestinationClick = { showAddDestinationDialog = true },
+                        onRemoveDestination = { dest ->
+                            if (viewModel.removePayoutDestination(dest.id)) {
+                                Toast.makeText(context, "Removed ${dest.label}", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        scopeTag = "modal_saved_dest"
+                    )
+
                     // Dynamic Fields based on method
                     if (activeMethod == PayoutMethodType.BANK_WIRE) {
+                        val canSaveModalCurrent = modalWireValidation.isValid && validatedBankHistory.none {
+                            it.iban.equals(modalWireValidation.ibanResult.normalizedIban, ignoreCase = true) &&
+                                it.swiftBic.equals(modalWireValidation.bicResult.normalizedBic, ignoreCase = true)
+                        }
+                        ValidatedIbanBicHistorySection(
+                            history = validatedBankHistory,
+                            activeIban = ibanOrAccount,
+                            activeBic = swiftBic,
+                            onSelectDestination = { item ->
+                                bankName = item.bankName
+                                accountHolder = item.accountHolderName
+                                ibanOrAccount = item.iban
+                                swiftBic = item.swiftBic
+                                routingNumber = item.routingNumber.ifBlank { item.swiftBic }
+                                bankCountry = item.country
+                                selectedPayoutCurrency = viewModel.findAnyCurrencyInfo(item.currencyCode)
+                                viewModel.selectValidatedBankHistoryItem(item)
+                                Toast.makeText(
+                                    context,
+                                    "Loaded ${item.label} (${item.iban})",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            },
+                            onDeleteDestination = { item ->
+                                viewModel.deleteValidatedBankHistoryItem(item.id)
+                                Toast.makeText(
+                                    context,
+                                    "Removed ${item.label} from local history",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            },
+                            canSaveCurrent = canSaveModalCurrent,
+                            onSaveCurrentClick = {
+                                viewModel.updateBankWireDetails(
+                                    BankWireDetails(
+                                        bankName = bankName.trim(),
+                                        accountHolderName = accountHolder.trim(),
+                                        accountNumberOrIban = modalWireValidation.ibanResult.normalizedIban,
+                                        swiftBic = modalWireValidation.bicResult.normalizedBic,
+                                        routingNumber = routingNumber.trim().ifBlank { modalWireValidation.bicResult.normalizedBic },
+                                        country = bankCountry.trim()
+                                    )
+                                )
+                                Toast.makeText(
+                                    context,
+                                    "Saved ${modalWireValidation.ibanResult.normalizedIban} to local history",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            },
+                            onClearHistory = {
+                                viewModel.clearValidatedBankHistory()
+                                Toast.makeText(context, "Cleared local IBAN/BIC history", Toast.LENGTH_SHORT).show()
+                            },
+                            scopeTag = "modal_iban_history"
+                        )
+
                         Card(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(18.dp),
@@ -510,23 +626,89 @@ fun PayoutDisbursementModal(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = "BANK WIRE DETAILS (ING BANK N.V.)",
+                                        text = "BANK WIRE DETAILS (${bankName.ifBlank { "WIRE" }.uppercase()})",
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = CleanPrimary
                                     )
                                     Surface(
                                         shape = RoundedCornerShape(8.dp),
-                                        color = CleanSuccessContainer,
-                                        border = BorderStroke(1.dp, CleanSuccess.copy(alpha = 0.4f))
+                                        color = if (modalWireValidation.isValid) CleanSuccessContainer else CleanDangerContainer,
+                                        border = BorderStroke(
+                                            1.dp,
+                                            if (modalWireValidation.isValid) CleanSuccess.copy(alpha = 0.4f) else CleanDanger.copy(alpha = 0.45f)
+                                        )
                                     ) {
                                         Text(
-                                            text = "LIVE NL SEPA",
+                                            text = if (modalWireValidation.isValid) "IBAN/BIC VALID" else "CHECK IBAN/BIC",
                                             fontSize = 9.sp,
                                             fontWeight = FontWeight.Bold,
-                                            color = CleanSuccess,
+                                            color = if (modalWireValidation.isValid) CleanSuccess else CleanDanger,
                                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                         )
+                                    }
+                                }
+
+                                if (!modalWireValidation.isValid) {
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = CleanDangerContainer,
+                                        border = BorderStroke(1.dp, CleanDanger.copy(alpha = 0.45f)),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("modal_wire_validation_banner")
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(10.dp),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Warning,
+                                                    contentDescription = "IBAN or BIC error",
+                                                    tint = CleanDanger,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                                Text(
+                                                    text = modalWireValidation.firstErrorMessage.orEmpty(),
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = CleanDanger
+                                                )
+                                            }
+                                            modalWireValidation.bicResult.suggestedFix?.let { suggestedBic ->
+                                                OutlinedButton(
+                                                    onClick = {
+                                                        swiftBic = suggestedBic
+                                                        if (routingNumber.isBlank() || routingNumber.equals(payoutConfig.bankWire.swiftBic, ignoreCase = true)) {
+                                                            routingNumber = suggestedBic
+                                                        }
+                                                    },
+                                                    shape = RoundedCornerShape(10.dp),
+                                                    border = BorderStroke(1.dp, CleanDanger),
+                                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = CleanDanger),
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .defaultMinSize(minHeight = 48.dp)
+                                                        .testTag("modal_wire_fix_bic_button")
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.AutoFixHigh,
+                                                        contentDescription = "Apply valid BIC",
+                                                        modifier = Modifier.size(15.dp)
+                                                    )
+                                                    Spacer(modifier = Modifier.width(6.dp))
+                                                    Text(
+                                                        text = "Fix BIC → $suggestedBic",
+                                                        fontSize = 11.sp,
+                                                        fontWeight = FontWeight.Bold
+                                                    )
+                                                }
+                                            }
+                                        }
                                     }
                                 }
 
@@ -534,6 +716,8 @@ fun PayoutDisbursementModal(
                                     value = accountHolder,
                                     onValueChange = { accountHolder = it },
                                     label = { Text("Account Holder / Beneficiary Name") },
+                                    isError = modalWireValidation.holderError != null,
+                                    supportingText = modalWireValidation.holderError?.let { err -> { Text(err, fontSize = 10.sp) } },
                                     modifier = Modifier.fillMaxWidth(),
                                     singleLine = true,
                                     colors = OutlinedTextFieldDefaults.colors(
@@ -546,6 +730,8 @@ fun PayoutDisbursementModal(
                                     value = bankName,
                                     onValueChange = { bankName = it },
                                     label = { Text("Bank Name") },
+                                    isError = modalWireValidation.bankNameError != null,
+                                    supportingText = modalWireValidation.bankNameError?.let { err -> { Text(err, fontSize = 10.sp) } },
                                     modifier = Modifier.fillMaxWidth(),
                                     singleLine = true,
                                     colors = OutlinedTextFieldDefaults.colors(
@@ -562,7 +748,21 @@ fun PayoutDisbursementModal(
                                         value = ibanOrAccount,
                                         onValueChange = { ibanOrAccount = it },
                                         label = { Text("IBAN / Account Number") },
-                                        modifier = Modifier.weight(1.3f),
+                                        isError = !modalWireValidation.ibanResult.isValid,
+                                        supportingText = {
+                                            if (modalWireValidation.ibanResult.isValid) {
+                                                Text("ISO 13616 OK", color = CleanSuccess, fontSize = 10.sp)
+                                            } else {
+                                                Text(
+                                                    text = modalWireValidation.ibanResult.errorMessage.orEmpty(),
+                                                    color = CleanDanger,
+                                                    fontSize = 10.sp
+                                                )
+                                            }
+                                        },
+                                        modifier = Modifier
+                                            .weight(1.3f)
+                                            .testTag("modal_wire_iban_input"),
                                         singleLine = true,
                                         colors = OutlinedTextFieldDefaults.colors(
                                             focusedBorderColor = CleanPrimary,
@@ -574,7 +774,21 @@ fun PayoutDisbursementModal(
                                         value = swiftBic,
                                         onValueChange = { swiftBic = it.uppercase() },
                                         label = { Text("SWIFT / BIC") },
-                                        modifier = Modifier.weight(0.9f),
+                                        isError = !modalWireValidation.bicResult.isValid,
+                                        supportingText = {
+                                            if (modalWireValidation.bicResult.isValid) {
+                                                Text("ISO 9362 OK", color = CleanSuccess, fontSize = 10.sp)
+                                            } else {
+                                                Text(
+                                                    text = modalWireValidation.bicResult.errorMessage.orEmpty(),
+                                                    color = CleanDanger,
+                                                    fontSize = 10.sp
+                                                )
+                                            }
+                                        },
+                                        modifier = Modifier
+                                            .weight(0.9f)
+                                            .testTag("modal_wire_bic_input"),
                                         singleLine = true,
                                         colors = OutlinedTextFieldDefaults.colors(
                                             focusedBorderColor = CleanPrimary,
@@ -826,7 +1040,8 @@ fun PayoutDisbursementModal(
                                     scopeTag = "modal_stripe",
                                     destinationTagPrefix = "modal_stripe_dest_",
                                     includeAutoDestinationOption = false,
-                                    compact = true
+                                    compact = true,
+                                    onAddDestination = { showAddDestinationDialog = true }
                                 )
 
                                 OutlinedTextField(
@@ -1095,14 +1310,22 @@ fun PayoutDisbursementModal(
                             onClick = {
                                 // Save as default configuration
                                 if (activeMethod == PayoutMethodType.BANK_WIRE) {
+                                    if (!modalWireValidation.isValid) {
+                                        Toast.makeText(
+                                            context,
+                                            modalWireValidation.firstErrorMessage ?: "Fix IBAN / SWIFT BIC details first",
+                                            Toast.LENGTH_LONG
+                                        ).show()
+                                        return@OutlinedButton
+                                    }
                                     viewModel.updateBankWireDetails(
                                         BankWireDetails(
-                                            bankName = bankName,
-                                            accountHolderName = accountHolder,
-                                            accountNumberOrIban = ibanOrAccount,
-                                            swiftBic = swiftBic,
-                                            routingNumber = routingNumber,
-                                            country = bankCountry
+                                            bankName = bankName.trim(),
+                                            accountHolderName = accountHolder.trim(),
+                                            accountNumberOrIban = modalWireValidation.ibanResult.normalizedIban,
+                                            swiftBic = modalWireValidation.bicResult.normalizedBic,
+                                            routingNumber = routingNumber.trim().ifBlank { modalWireValidation.bicResult.normalizedBic },
+                                            country = bankCountry.trim()
                                         )
                                     )
                                 } else if (activeMethod == PayoutMethodType.PAYPAL) {
@@ -1152,6 +1375,14 @@ fun PayoutDisbursementModal(
                                     )
                                     return@Button
                                 }
+                                if (activeMethod == PayoutMethodType.BANK_WIRE && !modalWireValidation.isValid) {
+                                    Toast.makeText(
+                                        context,
+                                        modalWireValidation.firstErrorMessage ?: "Fix IBAN / SWIFT BIC details before disbursing",
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                    return@Button
+                                }
                                 isDisbursing = true
                                 scope.launch {
                                     delay(900) // Simulated processing animation
@@ -1164,7 +1395,13 @@ fun PayoutDisbursementModal(
                                         currencyCode = selectedPayoutCurrency.code,
                                         recipientName = recipient,
                                         destinationIdentifier = destination,
-                                        notes = if (activeMethod == PayoutMethodType.PAYPAL) paypalNote else "Wire to $bankName ($swiftBic)",
+                                        swiftBicOverride = if (activeMethod == PayoutMethodType.BANK_WIRE) swiftBic else null,
+                                        bankNameOverride = if (activeMethod == PayoutMethodType.BANK_WIRE) bankName else null,
+                                        notes = if (activeMethod == PayoutMethodType.PAYPAL) paypalNote else "Wire to $bankName (${modalWireValidation.bicResult.normalizedBic})",
+                                        onValidationError = { err ->
+                                            isDisbursing = false
+                                            Toast.makeText(context, err, Toast.LENGTH_LONG).show()
+                                        },
                                         onSuccess = { _ ->
                                             completedReference = viewModel.lastDisbursedPayoutReference.value
                                             completedAmount = parsedAmountUsd

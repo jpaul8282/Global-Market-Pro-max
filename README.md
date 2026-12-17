@@ -1,245 +1,338 @@
-# GlobalMarket Pro 🌐💳
+# GlobalMarket Pro
 
 <p align="center">
-  <img src="app/src/main/res/drawable/playstore_feature_banner_1790614204610.jpg" alt="GlobalMarket Pro Google Play Store Feature Banner" width="100%" style="border-radius: 16px; box-shadow: 0 8px 30px rgba(0,0,0,0.12);" />
+  <img src="app/src/main/res/drawable/playstore_feature_banner_1790614204610.jpg" alt="GlobalMarket Pro Feature Banner" width="100%" />
 </p>
 
 <p align="center">
-  <strong>Next-Generation Global Multi-Currency Sales Terminal & Marketing Growth Platform for Android</strong>
+  <strong>Global Multi-Currency Sales Terminal, Inventory POS, Payout Ledger &amp; Stripe Payment Simulator for Android</strong>
 </p>
 
 <p align="center">
-  <a href="https://bestpractices.coreinfrastructure.org/"><img src="https://img.shields.io/badge/OpenSSF%20Best%20Practices-passing-brightgreen?style=for-the-badge&logo=openssf&logoColor=white" alt="OpenSSF Best Practices Badge" /></a>
-  <a href="https://github.com/jurgen-paul/GLABA-MARKETING-PRO-APP2/actions"><img src="https://img.shields.io/badge/Build-passing-brightgreen?style=for-the-badge&logo=githubactions&logoColor=white" alt="Build Status" /></a>
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/Version-v2.0.0-blue?style=for-the-badge&logo=semver&logoColor=white" alt="Version 2.0.0" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow?style=for-the-badge&logo=opensourceinitiative&logoColor=white" alt="FLOSS License MIT" /></a>
-  <a href="docs/SECURITY_CRYPTO.md"><img src="https://img.shields.io/badge/Security-MITM%20Protected-success?style=for-the-badge&logo=securityscorecard&logoColor=white" alt="MITM Protected" /></a>
-  <img src="https://img.shields.io/badge/Target%20SDK-Android%2016%20(API%2036)-3DDC84?style=for-the-badge&logo=android&logoColor=white" alt="Android API 36" />
+  <a href="https://github.com/jpaul8282/GlobalMarket-Prov2"><img src="https://img.shields.io/badge/Repository-GlobalMarket--Prov2-111827?style=for-the-badge&logo=github&logoColor=white" alt="GitHub Repository" /></a>
+  <img src="https://img.shields.io/badge/Kotlin-2.4.21-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white" alt="Kotlin 2.4.21" />
+  <img src="https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?style=for-the-badge&logo=jetpackcompose&logoColor=white" alt="Jetpack Compose Material 3" />
+  <img src="https://img.shields.io/badge/Target%20SDK-Android%2016%20(API%2036)-3DDC84?style=for-the-badge&logo=android&logoColor=white" alt="Target SDK API 36" />
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-F59E0B?style=for-the-badge" alt="MIT License" /></a>
 </p>
 
 ---
 
-## 🌐 Project Links & Information
-- **Public Source Repository**: [https://github.com/jurgen-paul/GLABA-MARKETING-PRO-APP2.git](https://github.com/jurgen-paul/GLABA-MARKETING-PRO-APP2.git)
-- **Official Web Portal**: [https://ais-pre-n5tpggs2goycuuru7okxhe-594875222519.europe-west1.run.app](https://ais-pre-n5tpggs2goycuuru7okxhe-594875222519.europe-west1.run.app)
+## Table of Contents
+
+- [Overview](#overview)
+- [Core Capabilities](#core-capabilities)
+- [Repository Structure](#repository-structure)
+- [Technologies & Dependencies](#technologies--dependencies)
+- [Prerequisites](#prerequisites)
+- [Installation & Setup](#installation--setup)
+- [Environment Configuration](#environment-configuration)
+  - [1. `.env` & Secrets Configuration](#1-env--secrets-configuration)
+  - [2. Firebase & Google Sign-In Setup](#2-firebase--google-sign-in-setup)
+  - [3. APK / AAB Signing Configuration](#3-apk--aab-signing-configuration)
+  - [4. Permissions & Network Security](#4-permissions--network-security)
+- [Running, Building & Testing](#running-building--testing)
+- [Additional Documentation](#additional-documentation)
+- [License](#license)
+
+---
+
+## Overview
+
+**GlobalMarket Pro** (`com.aistudio.globalmarketpro.mfxvqz`, namespace `com.example`, version `13.0`) is a Jetpack Compose Android application built around an MVVM architecture with Room local persistence and Firebase Cloud Firestore synchronization. It provides international merchants with a unified Point-of-Sale (POS) terminal, multi-currency payment simulation, Stripe PaymentSheet and payout workflows, camera-based barcode scanning, inventory management, owner payout tracking, and marketing campaign deep-link tools.
+
+- **Source Repository**: [`https://github.com/jpaul8282/GlobalMarket-Prov2.git`](https://github.com/jpaul8282/GlobalMarket-Prov2.git)
+- **Min SDK / Target SDK**: API 24 (Android 7.0) / API 36 (Android 16)
 - **Maintainer**: Jurgen-Paul Westerveld (`westerveldjp@gmail.com`)
-- **Google Play Store Listing Guide**: [docs/PLAYSTORE_LISTING.md](docs/PLAYSTORE_LISTING.md)
-- **Privacy Policy**: [docs/PRIVACY_POLICY.md](docs/PRIVACY_POLICY.md)
-- **FLOSS License**: [MIT License](LICENSE) (Open Source Initiative approved)
-- **Release Versioning**: [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html)
 
 ---
 
-## 📖 Overview
+## Core Capabilities
 
-**GlobalMarket Pro** is a modern, high-performance, open-source Android application engineered with **Kotlin**, **Jetpack Compose**, and the **Room Database**. It equips international merchants and digital entrepreneurs with an all-in-one terminal to sell worldwide in local currencies, launch high-conversion marketing campaigns with dynamic share links, and track performance with real-time financial analytics.
-
-Designed under the **Clean Minimalism** aesthetic, the app offers high-contrast visual clarity, fluid typography, 16–24dp rounded geometry, and edge-to-edge system insets.
-
----
-
-## 📱 Google Play Store Showcase Gallery (5 Featured Visuals)
-
-The visual assets below represent the official Play Store feature graphics and high-fidelity promotional content images:
-
-| # | Play Store Feature Asset | Description & Highlights |
+| Module | Description | Primary Files |
 |---|---|---|
-| **1** | <img src="app/src/main/res/drawable/playstore_feature_banner_1790614204610.jpg" alt="Play Store Feature Graphic Banner" width="300" style="border-radius: 8px;" /> | **Official Feature Graphic (1024×500)**<br>Next-gen multi-currency POS terminal with holographic rates and global payment simulator branding. |
-| **2** | <img src="app/src/main/res/drawable/pos_terminal_checkout_1790614216753.jpg" alt="POS Retail Checkout Terminal" width="300" style="border-radius: 8px;" /> | **Point-of-Sale (POS) & Dual Checkout**<br>Interactive retail terminal with dual-currency real-time conversion and tap-to-pay checkout modal. |
-| **3** | <img src="app/src/main/res/drawable/inventory_catalog_manager_1790614228876.jpg" alt="Product Inventory & Catalog Management" width="300" style="border-radius: 8px;" /> | **Smart Local Inventory & Stock Tracking**<br>On-device Room database product catalog, SKU tracking, low stock alerts, and quick restock actions. |
-| **4** | <img src="app/src/main/res/drawable/marketing_campaign_hub_1790614241500.jpg" alt="Viral Marketing Campaign Hub" width="300" style="border-radius: 8px;" /> | **Growth Marketing & Social Share Hub**<br>Dynamic discount links, partner affiliate commission URLs, QR codes, and native multi-channel dispatch. |
-| **5** | <img src="app/src/main/res/drawable/analytics_sales_dashboard_1790614253448.jpg" alt="Executive Analytics Dashboard" width="300" style="border-radius: 8px;" /> | **Executive Analytics & Sales Dashboard**<br>Real-time revenue charts, regional transaction distribution, conversion rate tracking, and ledger export. |
+| **Multi-Currency POS & FX Engine** | Supports **136 Stripe ISO-4217 currencies** with live USD FX lookup (`api.exchangerate-api.com`), offline fallback rates, and instant localization across **5 languages** (`English`, `Español`, `Français`, `Deutsch`, `中文`). | `CurrencyRepository.kt`, `ExchangeRateService.kt`, `StripeCurrencyCatalog.kt`, `RealTimeCurrencyConversionTool.kt` |
+| **Stripe PaymentSheet & Terminal** | Native Stripe Android SDK `PaymentSheet` configuration with regional customer presets, PaymentIntent creation, simulated 3DS/SCA flows, and localized payment rails (`Card`, `SEPA`, `iDEAL`, `Konbini`, etc.). | `StripeTerminalCheckoutModal.kt`, `StripePaymentSheetConfigFactory.kt`, `StripeTerminalPaymentProcessor.kt`, `LocalizedPaymentSimulator.kt` |
+| **Owner Payouts & Stripe Treasury** | Supports Bank Wire (SWIFT / SEPA Target2), PayPal, and Stripe Payouts (`standard` / `instant`), balance inspection, external account selection, payout cancellation, trend charts, and CSV/JSON/text exports. | `OwnerPayoutSectionView.kt`, `StripeDashboardScreen.kt`, `StripeLivePayoutCard.kt`, `PayoutDisbursementModal.kt`, `PayoutHistoryScreen.kt`, `StripePayoutService.kt` |
+| **Barcode Scanner & Inventory** | Real-time camera scanning via CameraX + ML Kit Barcode Scanning, QR code generation with ZXing, product catalog management, stock decrements, and low-stock indicators. | `BarcodeScannerView.kt`, `QrCodeGenerator.kt`, `QrPaymentDialog.kt`, `InventoryProductEntity.kt`, `SalesTerminalDao.kt` |
+| **Local Persistence (Room)** | Versioned SQLite storage (`version = 7`) across 8 entities covering transactions, audit logs, scanned items, POS inventory, terminal sales, and payout wire history. | `AppDatabase.kt`, `TransactionRepository.kt`, `*Entity.kt`, `*Dao.kt` |
+| **Google Sign-In & Cloud Firestore Sync** | Passwordless Google authentication via Jetpack Credential Manager (`GetSignInWithGoogleOption`) synced to owner-scoped Firestore collections (`/users/{userId}/...`) protected by zero-trust security rules. | `AuthScreen.kt`, `FirestoreRepository.kt`, `firestore.rules`, `firebase-blueprint.json` |
+| **Marketing Hub, Deep Links & Analytics** | Storefront web checkout modal, partner onboarding, promo link sharing, 30-day sales charts, CSV ledger export, and `glaba.pro` / `glaba://` deep-link routing. | `MainActivity.kt`, `GlabaWebCheckoutModal.kt`, `GlabaPartnerJoinModal.kt`, `SalesVolume30DayChart.kt`, `SalesCsvExporter.kt`, `SecurityThreatDefenseCenter.kt` |
 
 ---
 
-## 🌟 Visual Content Gallery & Key Modules
+## Repository Structure
 
-### 1. 💱 Multi-Currency Payment & POS Terminal
-<p align="center">
-  <img src="app/src/main/res/drawable/pos_terminal_checkout_1790614216753.jpg" alt="Payment Terminal Interface" width="85%" style="border-radius: 12px; margin: 12px 0; box-shadow: 0 4px 20px rgba(0,0,0,0.15);" />
-</p>
-- Real-time exchange rate engine supporting USD ($), EUR (€), GBP (£), JPY (¥), and CNY (¥).
-- Live currency switching with dual-currency transaction preview.
-- Interactive credit card checkout modal with formatted inputs, card brand detection, and validation.
-- Encrypted local persistence using Android Jetpack Room (`TransactionEntity`, `TransactionDao`).
-
----
-
-### 2. 📦 Local Inventory Management & Catalog Architecture
-<p align="center">
-  <img src="app/src/main/res/drawable/inventory_catalog_manager_1790614228876.jpg" alt="Local Inventory Management" width="85%" style="border-radius: 12px; margin: 12px 0; box-shadow: 0 4px 20px rgba(0,0,0,0.15);" />
-</p>
-- Dedicated Room database entities (`InventoryProductEntity`, `TerminalTransactionLogEntity`) for enterprise-grade POS inventory.
-- Real-time stock decrement upon terminal checkout and automated stock replenishments.
-- Product search, category filtering, barcode SKU lookup, and minimum stock threshold indicators.
-- Reactive `Flow` data streams via `SalesTerminalDao` ensuring immediate UI synchronization across terminal views.
-
----
-
-### 3. 📢 Marketing Share Hub & Campaign Growth Links
-<p align="center">
-  <img src="app/src/main/res/drawable/marketing_campaign_hub_1790614241500.jpg" alt="Marketing Share Hub" width="85%" style="border-radius: 12px; margin: 12px 0; box-shadow: 0 4px 20px rgba(0,0,0,0.15);" />
-</p>
-- Dynamic campaign presets: **Storefront Checkout** (15% off), **Merchant Partner Referral** (25% commission), and **Flash Promo** (20% limited deal).
-- Dynamic campaign URL generation with embedded tracking parameters and promo codes (`GLOBAL15`, `PARTNER25`, `SUMMER2026`).
-- Native Android Share Sheet integration (`Intent.ACTION_SEND`).
-- Direct 1-tap dispatch to SMS, Email, and Chat channels with pre-filled multi-language copy.
-- Clipboard copy with toast feedback.
-
----
-
-### 4. 📊 Sales Performance & Real-Time Analytics
-<p align="center">
-  <img src="app/src/main/res/drawable/analytics_sales_dashboard_1790614253448.jpg" alt="Sales Performance Analytics" width="85%" style="border-radius: 12px; margin: 12px 0; box-shadow: 0 4px 20px rgba(0,0,0,0.15);" />
-</p>
-- Live distribution charts tracking sales across North America, Europe, Great Britain, and Asia.
-- Dynamic conversion rate bars synced with the Room database transaction history.
-- Real-time revenue volume calculation in the selected base currency.
-
----
-
-### 5. 🛡️ OpenSSF Best Practices & Security Shield
-<p align="center">
-  <img src="app/src/main/res/drawable/img_security_badge_1789406295260.jpg" alt="Security & Cryptographic Compliance" width="40%" style="border-radius: 16px; margin: 12px 0;" />
-</p>
-- Complete compliance with Open Source Security Foundation (OpenSSF) criteria.
-- Strict Network Security Configuration preventing Man-in-the-Middle (MITM) cleartext attacks.
-- Full cryptographic transparency and US Export Control (EAR § 742.15) compliance.
-
----
-
-## 🏛️ System Architecture
-
-Detailed architecture specifications are available in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
-
-```
-com.example
-├── data/
-│   ├── AppDatabase.kt          # Room Database with SQLite local storage
-│   ├── TransactionDao.kt       # DAO interface returning reactive Flows
-│   ├── TransactionEntity.kt    # Entity data model
-│   └── TransactionRepository.kt# Clean Architecture Repository pattern
-├── ui/
-│   ├── theme/                  # M3 Typography, Color & Theme
-│   │   ├── Color.kt
-│   │   ├── Theme.kt
-│   │   └── Type.kt
-│   └── GlobalMarketViewModel.kt# MVVM ViewModel with StateFlow state streams
-└── MainActivity.kt             # Jetpack Compose Edge-to-Edge Single-Activity
+```text
+GlobalMarket-Prov2/
+├── .env.example                           # Environment variable template read by Secrets Gradle Plugin
+├── .gitignore                             # Git ignore rules (.env, build artifacts, caches)
+├── build.gradle.kts                       # Root Gradle plugin declarations (apply false)
+├── settings.gradle.kts                    # Project name ("GlobalMarket Pro") & repository setup
+├── gradle.properties                      # JVM heap, parallel build, caching & KSP/Kotlin options
+├── gradlew                                # Gradle Wrapper launch script (uses Gradle 9.3.1)
+├── debug.keystore.base64                  # Base64-encoded shared debug keystore for local dev
+├── metadata.json                          # AI Studio platform app name & capability metadata
+├── firebase.json                          # Firebase rules target & local emulator host/port config
+├── firebase-blueprint.json                # Schema definition for Firestore collections
+├── firestore.rules                        # Owner-scoped zero-trust Firestore security rules
+├── firestore.test.js                      # Node.js security rules test suite (@firebase/rules-unit-testing)
+├── README.md                              # Project overview & setup documentation
+├── SECURITY.md / CHANGELOG.md / LICENSE   # Security disclosure policy, changelog & MIT license
+├── gradle/
+│   ├── libs.versions.toml                 # Centralized Gradle Version Catalog (SDKs, libs, plugins)
+│   └── wrapper/gradle-wrapper.properties  # Pinned Gradle 9.3.1 distribution URL
+├── docs/                                  # Supplemental architecture, testing, security & store docs
+│   ├── ARCHITECTURE.md
+│   ├── TESTING.md
+│   ├── SECURITY_CRYPTO.md
+│   ├── PLAYSTORE_LISTING.md
+│   └── PRIVACY_POLICY.md
+└── app/
+    ├── build.gradle.kts                   # Android app config, signing, Secrets & dependencies
+    ├── google-services.json               # Firebase Android & OAuth client configuration
+    ├── proguard-rules.pro                 # R8/ProGuard rules
+    └── src/
+        ├── main/
+        │   ├── AndroidManifest.xml        # Permissions, deep links, backup & security config
+        │   ├── res/
+        │   │   ├── drawable/              # Launcher layers & Play Store showcase graphics
+        │   │   ├── mipmap-*/              # Adaptive & legacy launcher icons
+        │   │   ├── values/                # strings.xml, colors.xml, themes.xml
+        │   │   └── xml/                   # network_security_config.xml, backup_rules.xml, file_paths.xml
+        │   └── java/com/example/
+        │       ├── MainActivity.kt        # Edge-to-edge entry point, deep links & Firebase Auth bootstrap
+        │       ├── data/                  # Repositories, Room DB (8 entities/DAOs), Retrofit APIs & Stripe SDK helpers
+        │       ├── ui/                    # Jetpack Compose screens, modals, charts & GlobalMarketViewModel
+        │       ├── ui/theme/              # Material 3 Color.kt, Theme.kt & Type.kt
+        │       └── util/                  # CurrencyUtils, QR generator, trend aggregators & CSV/Payout exporters
+        ├── test/java/com/example/         # 19 JVM, Robolectric, Room DAO & Roborazzi UI test suites
+        └── androidTest/java/com/example/  # Instrumented test template
 ```
 
-- **UI Toolkit**: Jetpack Compose with Material Design 3 (M3)
-- **Concurrency**: Kotlin Coroutines & `StateFlow` / `collectAsStateWithLifecycle`
-- **Data Persistence**: Android Jetpack Room (SQLite)
-- **Network Stack**: OkHttp 4 + Retrofit 2 + Moshi (TLS 1.3 enforced)
-- **Minimum SDK**: API 24 (Android 7.0) | **Target SDK**: API 36 (Android 16 Ready)
+### Key Package Highlights (`app/src/main/java/com/example/`)
+
+- **`data/`** (28 files):
+  - `AppDatabase.kt`, `TransactionRepository.kt`: Room database (`globalmarket_database`, schema v7) unifying `TransactionEntity`, `TransactionLogEntity`, `ScannedProductEntity`, `TransactionHistoryEntity`, `InventoryProductEntity`, `TerminalTransactionLogEntity`, `SalesTransactionEntity`, and `PayoutWireEntity`.
+  - `FirestoreRepository.kt`: Real-time Firestore listener streams and CRUD operations for `users/{userId}`, `payout_settings`, `payouts`, and `transaction_logs`.
+  - `StripePayoutService.kt`, `StripePaymentSheetConfigFactory.kt`, `StripeTerminalPaymentProcessor.kt`, `StripeCurrencyCatalog.kt`, `PaymentHandler.kt`: Stripe PaymentSheet configuration, PaymentIntent/Payout Retrofit clients, and 136-currency catalog.
+  - `ExchangeRateService.kt`, `CurrencyRepository.kt`, `SecurityThreatModels.kt`: Live FX API client (`ExchangeRateClient`) and threat defense models.
+- **`ui/`** (26 files + `theme/`):
+  - `GlobalMarketViewModel.kt`: Central MVVM state container managing `StateFlow` streams across checkout, scanner, payouts, analytics, auth sync, and localization.
+  - `AuthScreen.kt`: Google Sign-In UI and Jetpack `CredentialManager` helpers (`attemptAutoSignIn`, `signOutUser`).
+  - `StripeDashboardScreen.kt`, `StripeLivePayoutCard.kt`, `StripeTerminalCheckoutModal.kt`, `StripePaymentSheetSection.kt`, `OwnerPayoutSectionView.kt`, `OwnerPayoutLiveView.kt`, `PayoutDisbursementModal.kt`, `PayoutHistoryScreen.kt`.
+  - `BarcodeScannerView.kt`, `TransactionSummaryScreen.kt`, `TransactionDrillDownView.kt`, `SalesVolume30DayChart.kt`, `PayoutDailyTrendsChart.kt`, `SecurityThreatDefenseCenter.kt`.
+- **`util/`** (6 files):
+  - `CurrencyUtils.kt`, `QrCodeGenerator.kt`, `SalesCsvExporter.kt`, `PayoutHistoryExporter.kt`, `SalesVolumeAggregator.kt`, `PayoutTrendAggregator.kt`.
 
 ---
 
-## 🔒 Security, Cryptography & Export Controls
+## Technologies & Dependencies
 
-Full security documentation is located in [docs/SECURITY_CRYPTO.md](docs/SECURITY_CRYPTO.md) and [SECURITY.md](SECURITY.md).
+All dependency versions are managed centrally in `gradle/libs.versions.toml`:
 
-### Good Cryptographic Practices
-- **Transport Security**: TLS 1.3 is enforced for all external network endpoints.
-- **Storage Encryption**: Android Keystore AES-256-GCM is used for sensitive credentials.
-- **Hashing**: SHA-256 is used for checksum and signature verification.
-- **Zero Insecure Ciphers**: No legacy ciphers (MD5, DES, RC4) are permitted.
-
-### US Export Controls & EAR Compliance
-*Note on Encryption Software Export*:
-- In accordance with U.S. Export Administration Regulations (EAR, 15 C.F.R. § 742.15(b)), GlobalMarket Pro makes its source code publicly available without restrictions under the [MIT License](LICENSE) at [https://github.com/jurgen-paul/GLABA-MARKETING-PRO-APP2.git](https://github.com/jurgen-paul/GLABA-MARKETING-PRO-APP2.git).
-- The cryptographic features utilized are standard platform libraries (Android Conscrypt/BoringSSL) rather than custom engines.
-- Appropriate export notification has been registered in compliance with EAR requirements.
-
-### Secured Against Man-in-the-Middle (MITM) Attacks
-- Enforced via `app/src/main/res/xml/network_security_config.xml`:
-  ```xml
-  <network-security-config>
-      <base-config cleartextTrafficPermitted="false">
-          <trust-anchors>
-              <certificates src="system" />
-          </trust-anchors>
-      </base-config>
-  </network-security-config>
-  ```
-- Cleartext HTTP traffic is blocked at the system socket layer.
-- Release binaries are protected with APK Signature Scheme v2 and v3.
-
-### Vulnerability Reporting Process
-Security issues should be reported privately to **`westerveldjp@gmail.com`** or via [GitHub Security Advisories](https://github.com/jurgen-paul/GLABA-MARKETING-PRO-APP2/security/advisories). Review our [SECURITY.md](SECURITY.md) for full SLA details (48h acknowledgment).
+| Category | Technologies & Versions |
+|---|---|
+| **Build Toolchain** | Gradle **9.3.1**, Android Gradle Plugin (AGP) **9.1.1**, Kotlin **2.4.21**, KSP **2.3.14**, Secrets Gradle Plugin **2.0.1**, Google Services Plugin **4.5.0**, Java **11** bytecode target |
+| **UI & Lifecycle** | Jetpack Compose (BOM **2024.09.00**), Material Design 3, Material Icons Extended, Activity Compose **1.10.1**, Lifecycle Runtime / ViewModel / Runtime Compose **2.8.7**, Edge-to-Edge (`enableEdgeToEdge()`) |
+| **Concurrency** | Kotlin Coroutines Core & Android **1.10.2**, `StateFlow`, `collectAsStateWithLifecycle()` |
+| **Local Database** | AndroidX Room (`room-runtime`, `room-ktx`, KSP `room-compiler`) **2.7.0** |
+| **Cloud & Auth** | Firebase BoM **34.15.0** (`firebase-firestore`, `firebase-auth`), AndroidX Credentials **1.5.0**, Google Identity (`googleid`) **1.1.1** |
+| **Payments** | Stripe Android SDK (`com.stripe:stripe-android`) **23.26.0** |
+| **Networking & JSON** | Retrofit **2.12.0**, Converter Moshi **2.12.0**, Moshi Kotlin & KSP Codegen **1.15.2**, OkHttp **4.10.0** + Logging Interceptor |
+| **Camera & Barcodes** | CameraX (`camera-core`, `camera-camera2`, `camera-lifecycle`, `camera-view`) **1.5.0**, ML Kit Barcode Scanning **17.3.0**, ZXing Core **3.5.3** |
+| **Testing** | JUnit **4.13.2**, Robolectric **4.16.1**, Roborazzi **1.59.0**, Compose UI Test JUnit4, Coroutines Test **1.10.2**, `@firebase/rules-unit-testing` |
 
 ---
 
-## 🧪 Automated Testing & Code Quality
+## Prerequisites
 
-Full testing guide is in [docs/TESTING.md](docs/TESTING.md).
+1. **Android Studio**: Ladybug (2024.2.1) or newer (with Android SDK Command-line Tools).
+2. **JDK**: **JDK 17 or JDK 21** installed and configured as your Gradle JDK (required by AGP 9.1.1 / Gradle 9.3.1; source/target compatibility is set to Java 11).
+3. **Android SDK**:
+   - `compileSdk`: **36** (Android 16)
+   - `targetSdk`: **36**
+   - `minSdk`: **24**
+4. **Optional Tooling**:
+   - **Node.js (v18+)** and **Firebase CLI** (`npm install -g firebase-tools`) to run local Firestore Security Rules tests (`firestore.test.js`).
 
-### 1. Automated Test Suite (Local JVM)
+---
+
+## Installation & Setup
+
+1. **Clone the repository**
+   ```bash
+   git clone https://github.com/jpaul8282/GlobalMarket-Prov2.git
+   cd GlobalMarket-Prov2
+   ```
+
+2. **Prepare the local debug keystore (if not present)**
+   The repository includes `debug.keystore.base64`. If `debug.keystore` does not already exist in the project root, decode it before building debug variants:
+   ```bash
+   base64 -d debug.keystore.base64 > debug.keystore
+   ```
+
+3. **Create `.env` from `.env.example`**
+   ```bash
+   cp .env.example .env
+   ```
+   Fill in your keys (details below). Never commit `.env` to version control (it is listed in `.gitignore`).
+
+4. **Sync & index in Android Studio (optional)**
+   Open the cloned directory in Android Studio and let Gradle sync using `gradle/wrapper/gradle-wrapper.properties` (Gradle `9.3.1`).
+
+---
+
+## Environment Configuration
+
+### 1. `.env` & Secrets Configuration
+
+`app/build.gradle.kts` uses the **Google Secrets Gradle Plugin** (`propertiesFileName = ".env"`, `defaultPropertiesFileName = ".env.example"`) to inject values into `BuildConfig` at compile time:
+
+| Variable | Required For | Notes |
+|---|---|---|
+| `GEMINI_API_KEY` | Optional Gemini API placeholder | Included in `.env.example`; replace `MY_GEMINI_API_KEY` if enabling Gemini calls. |
+| `STRIPE_PUBLISHABLE_KEY` | Stripe PaymentSheet & Terminal SDK (`pk_test_...` / `pk_live_...`) | Configures `PaymentConfiguration` on the client. |
+| `STRIPE_SECRET_KEY` | Live Stripe Payouts & PaymentIntent calls in sandbox/dev (`sk_test_...` / `rk_...`) | Read via `BuildConfig.STRIPE_SECRET_KEY` in `StripePayoutService.kt`. |
+| `STRIPE_CONNECTED_ACCOUNT_ID` | Optional Stripe Connect header (`acct_...`) | Passed in the `Stripe-Account` header when configured. |
+
+Example `.env` for local sandbox development:
+
+```dotenv
+GEMINI_API_KEY=your_gemini_api_key
+STRIPE_PUBLISHABLE_KEY=pk_test_your_publishable_key
+STRIPE_SECRET_KEY=sk_test_your_test_secret_key
+STRIPE_CONNECTED_ACCOUNT_ID=acct_optional_connect_id
+```
+
+> **Production Security Note:** Never ship a live `sk_live_*` Stripe secret key inside an Android APK/AAB. The imported repository reads `BuildConfig.STRIPE_SECRET_KEY` directly in `StripePayoutService.kt` for local sandbox/test prototyping; before production release, move secret-key API calls (creating `PaymentIntent`s, reading balances, and creating/canceling payouts) behind an authenticated backend server.
+
+> **AI Studio Users:** Configure these keys in the **Secrets panel** in Google AI Studio rather than `local.properties` (do not create `local.properties` inside cloud containers where `ANDROID_SDK_ROOT` is pre-configured).
+
+---
+
+### 2. Firebase & Google Sign-In Setup
+
+Firebase configuration is wired via `app/google-services.json` and `com.google.gms.google-services`:
+
+- **Firebase Project ID**: `gen-lang-client-0100302620`
+- **Firestore Database ID**: `ai-studio-android-globalma-349b7302-3ed8-4165-8bc5-231665b622fb` (configured in `firebase.json`)
+- **Authentication**: Google Sign-In via Jetpack `CredentialManager` (`GetSignInWithGoogleOption` / `GetGoogleIdOption`).
+
+If you connect your own Firebase project or sign with a new local keystore:
+
+1. Obtain your debug/release SHA-1 and SHA-256 fingerprints:
+   ```bash
+   keytool -list -v -keystore debug.keystore -alias androiddebugkey -storepass android -keypass android
+   ```
+2. In the **Firebase Console**:
+   - Enable **Authentication → Google** sign-in provider.
+   - Register your Android app (`com.aistudio.globalmarketpro.mfxvqz`) and add the SHA-1/SHA-256 certificate hashes.
+   - Download the updated `google-services.json` into `app/google-services.json`.
+   - Provision Cloud Firestore and deploy `firestore.rules`:
+     ```bash
+     firebase deploy --only firestore:rules
+     ```
+
+---
+
+### 3. APK / AAB Signing Configuration
+
+`app/build.gradle.kts` defines two signing configurations:
+
+- **`debugConfig`** (for `debug` builds): Uses `${rootDir}/debug.keystore` (`storePassword` / `keyPassword`: `android`, `keyAlias`: `androiddebugkey`).
+- **`release`** (for `release` builds): Checks `KEYSTORE_PATH` (defaulting to `${rootDir}/my-upload-key.jks`), `STORE_PASSWORD`, `KEY_PASSWORD`, and `keyAlias = "upload"`.
+
+To sign a release build with your upload keystore:
+
 ```bash
-# Run the complete Robolectric test suite
-gradle :app:testDebugUnitTest
+export KEYSTORE_PATH=/absolute/path/to/my-upload-key.jks
+export STORE_PASSWORD=your_store_password
+export KEY_PASSWORD=your_key_password
+./gradlew :app:bundleRelease
 ```
-- **Robolectric Local Tests**: `app/src/test/java/com/example/ExampleRobolectricTest.kt` verifies:
-  - Room DAO transactions (insert, query, clear).
-  - Marketing Campaign Link generation and promo code parsing.
-  - Multi-language dictionary resolution for 5 supported languages.
-  - Profile state updates and security toggle persistence.
 
-### 2. Screenshot & Visual Regression Testing
+---
+
+### 4. Permissions & Network Security
+
+- **Manifest Permissions** (`app/src/main/AndroidManifest.xml`):
+  - `android.permission.INTERNET` & `android.permission.ACCESS_NETWORK_STATE` (install-time network access for FX rates, Stripe, and Firebase).
+  - `android.permission.CAMERA` (`android:required="false"`, requested at runtime inside `BarcodeScannerView.kt`).
+- **MITM Protection** (`app/src/main/res/xml/network_security_config.xml`):
+  - Enforces `<base-config cleartextTrafficPermitted="false">` using system trust anchors so cleartext HTTP outbound calls are blocked at the socket layer.
+- **Deep Links**:
+  - `MainActivity` handles `https://glaba.pro`, `http://glaba.pro`, and `glaba://` URIs for storefront checkout and partner referral flows.
+
+---
+
+## Running, Building & Testing
+
+### Build APKs & App Bundles
+
 ```bash
-# Verify UI with Roborazzi
-gradle :app:verifyRoborazziDebug
+# Build Debug APK
+./gradlew :app:assembleDebug
+
+# Install Debug APK onto a connected device or emulator
+./gradlew :app:installDebug
+
+# Build Release APK / Android App Bundle (AAB)
+./gradlew :app:assembleRelease
+./gradlew :app:bundleRelease
 ```
 
-### 3. Policy for Testing New Functionality
-- Every new feature must be covered by automated tests before merging.
-- Uncovered pull requests will be rejected by CI.
+### Run Automated Tests (JVM / Robolectric)
 
-### 4. Static Code Analysis & Compiler Warnings
-- **Android Lint**: Run `gradle :app:lintDebug` to check for syntax, layout, performance, and accessibility issues.
-- **Strict Kotlin Compiler Flags**: Null-safety, exhaustive pattern matching, and deprecation checks.
+The test suite in `app/src/test/java/com/example/` includes **19 test files** covering Room DAOs, Stripe PaymentSheet configuration, live payout API flows, currency catalogs, CSV/payout exporters, charts, and Google Auth/Firestore sync:
 
-### 5. Dynamic Code Analysis
-- **Android StrictMode**: Configured to flag disk I/O or network leaks on the main thread.
-- **Lifecycle Collection**: Uses `collectAsStateWithLifecycle()` to prevent memory leaks during configuration changes.
-
----
-
-## 🚀 Getting Started & Build Instructions
-
-### Prerequisites
-- **Android Studio** (Ladybug 2024.2.1 or newer)
-- **JDK 17**
-- **Android SDK Platform 36**
-
-### Build the Application
 ```bash
-# 1. Clone the repository
-git clone https://github.com/jurgen-paul/GLABA-MARKETING-PRO-APP2.git
-cd GLABA-MARKETING-PRO-APP2
+# Run all local JVM & Robolectric unit tests
+./gradlew :app:testDebugUnitTest
+```
 
-# 2. Build Debug APK
-gradle :app:assembleDebug
+### Run Roborazzi Visual Regression Tests
 
-# 3. Run Automated Tests
-gradle :app:testDebugUnitTest
+```bash
+# Verify UI screenshots against recorded baselines
+./gradlew :app:verifyRoborazziDebug
+
+# Re-record screenshot baselines after intentional UI changes
+./gradlew :app:recordRoborazziDebug
+```
+
+### Run Static Analysis (Android Lint)
+
+```bash
+./gradlew :app:lintDebug
+```
+
+### Run Firestore Security Rules Tests (Local Emulator)
+
+Make sure `@firebase/rules-unit-testing` is installed locally and run `firestore.test.js` against the Firestore emulator configured on `127.0.0.1:8085`:
+
+```bash
+npm install --no-save @firebase/rules-unit-testing firebase
+firebase emulators:exec --only firestore "node --test firestore.test.js"
 ```
 
 ---
 
-## 📋 Release Notes & Changelog
-- [CHANGELOG.md](CHANGELOG.md) — Comprehensive version history following Keep a Changelog.
-- [RELEASE_NOTES.md](RELEASE_NOTES.md) — Highlights of the latest v2.0.0 release.
+## Additional Documentation
+
+| Document | Purpose |
+|---|---|
+| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | MVVM data flow, Clean Minimalism theme & Room schema patterns |
+| [`docs/TESTING.md`](docs/TESTING.md) | Automated testing, Roborazzi visual checks & static analysis guidelines |
+| [`docs/SECURITY_CRYPTO.md`](docs/SECURITY_CRYPTO.md) | Transport security, cryptographic usage & export compliance |
+| [`SECURITY.md`](SECURITY.md) | Supported versions, vulnerability reporting SLAs & MITM controls |
+| [`docs/PLAYSTORE_LISTING.md`](docs/PLAYSTORE_LISTING.md) | Google Play Store metadata & graphic asset overview |
+| [`docs/PRIVACY_POLICY.md`](docs/PRIVACY_POLICY.md) | Application privacy policy |
+| [`CHANGELOG.md`](CHANGELOG.md) | Version changelog |
+| [`CONTRIBUTING.md`](CONTRIBUTING.md) | Contribution & pull-request guidelines |
 
 ---
 
-## 🤝 Contributing & Bug Reporting
-- [CONTRIBUTING.md](CONTRIBUTING.md) — Development setup, pull request process, and coding standards.
-- [Bug Report Template](.github/ISSUE_TEMPLATE/bug_report.md) — Standardized template for non-security bug reports.
-- [Feature Request Template](.github/ISSUE_TEMPLATE/feature_request.md) — Suggest ideas and enhancements.
+## License
 
----
-
-## 📄 License
-This project is licensed under the **MIT License** — see the [LICENSE](LICENSE) file for details.
+This project is licensed under the **MIT License** — see [`LICENSE`](LICENSE) for details.

@@ -6,6 +6,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.data.*
+import com.example.util.BankWireValidationResult
+import com.example.util.IbanBicValidator
 import com.example.util.PayoutExportFormat
 import com.example.util.PayoutExportScope
 import com.example.util.PayoutHistoryExporter
@@ -140,10 +142,10 @@ data class StripePayoutUiState(
 
 data class BankWireDetails(
     val bankName: String = "ING Bank N.V.",
-    val accountHolderName: String = "J.P. Westerveld",
+    val accountHolderName: String = "Jürgen Paul Westerveld",
     val accountNumberOrIban: String = "NL43INGB0006372146",
-    val swiftBic: String = "INGBL2A",
-    val routingNumber: String = "INGBL2A",
+    val swiftBic: String = "INGBLA2XXX",
+    val routingNumber: String = "INGBLA2XXX",
     val country: String = "Netherlands",
     val intermediaryBank: String = "ING Bank Amsterdam (SEPA)"
 )
@@ -178,6 +180,48 @@ data class MerchantPayoutConfig(
     val minimumPayoutThresholdUsd: Double = 50.0,
     val preferredCurrency: String = "USD"
 )
+
+data class SavedPayoutDestination(
+    val id: String,
+    val label: String,
+    val method: PayoutMethodType,
+    val currencyCode: String = "USD",
+    val country: String = "United States",
+    val isDefault: Boolean = false,
+    val bankWire: BankWireDetails? = null,
+    val payPal: PayPalDetails? = null,
+    val stripeExternalAccount: StripeExternalAccount? = null,
+    val createdAtEpochMs: Long = System.currentTimeMillis()
+) {
+    fun subtitleSummary(): String = when (method) {
+        PayoutMethodType.BANK_WIRE -> {
+            val bw = bankWire
+            if (bw != null) {
+                val tail = bw.accountNumberOrIban.takeLast(4).ifBlank { "****" }
+                "${bw.bankName} ••••$tail (${bw.swiftBic})"
+            } else {
+                "Bank Wire"
+            }
+        }
+        PayoutMethodType.PAYPAL -> {
+            val pp = payPal
+            if (pp != null) pp.paypalEmailOrId else "PayPal Wallet"
+        }
+        PayoutMethodType.STRIPE_PAYOUT -> {
+            val ext = stripeExternalAccount
+            if (ext != null) {
+                "${ext.label} ••••${ext.last4} (${ext.currencyCode})"
+            } else {
+                "Stripe External Account"
+            }
+        }
+    }
+}
+
+sealed interface AddPayoutDestinationResult {
+    data class Success(val destination: SavedPayoutDestination) : AddPayoutDestinationResult
+    data class ValidationError(val message: String) : AddPayoutDestinationResult
+}
 
 sealed interface FirestorePayoutStreamState {
     data object Unavailable : FirestorePayoutStreamState
@@ -1007,16 +1051,37 @@ class GlobalMarketViewModel(
                             "STRIPE_PAYOUT" -> PayoutMethodType.STRIPE_PAYOUT
                             else -> PayoutMethodType.BANK_WIRE
                         }
+                        val resolvedIban = cloudSetting.accountNumberOrIban.ifBlank { _payoutConfig.value.bankWire.accountNumberOrIban }
+                        val isOwnerIngIban = resolvedIban.equals("NL43INGB0006372146", ignoreCase = true)
+                        val resolvedHolder = when {
+                            cloudSetting.accountHolderName.isBlank() -> _payoutConfig.value.bankWire.accountHolderName
+                            isOwnerIngIban && cloudSetting.accountHolderName.equals("J.P. Westerveld", ignoreCase = true) ->
+                                "Jürgen Paul Westerveld"
+                            else -> cloudSetting.accountHolderName
+                        }
+                        val resolvedBic = when {
+                            cloudSetting.swiftBic.isBlank() -> _payoutConfig.value.bankWire.swiftBic
+                            isOwnerIngIban && cloudSetting.swiftBic.equals("INGBL2A", ignoreCase = true) ->
+                                "INGBLA2XXX"
+                            else -> cloudSetting.swiftBic
+                        }
+                        val resolvedRouting = when {
+                            cloudSetting.routingNumber.isBlank() -> _payoutConfig.value.bankWire.routingNumber
+                            isOwnerIngIban && cloudSetting.routingNumber.equals("INGBL2A", ignoreCase = true) ->
+                                "INGBLA2XXX"
+                            else -> cloudSetting.routingNumber
+                        }
+                        val updatedWire = _payoutConfig.value.bankWire.copy(
+                            bankName = cloudSetting.bankName.ifBlank { _payoutConfig.value.bankWire.bankName },
+                            accountHolderName = resolvedHolder,
+                            accountNumberOrIban = resolvedIban,
+                            swiftBic = resolvedBic,
+                            routingNumber = resolvedRouting,
+                            intermediaryBank = cloudSetting.intermediaryBank.ifBlank { _payoutConfig.value.bankWire.intermediaryBank }
+                        )
                         _payoutConfig.value = _payoutConfig.value.copy(
                             selectedMethod = method,
-                            bankWire = _payoutConfig.value.bankWire.copy(
-                                bankName = cloudSetting.bankName.ifBlank { _payoutConfig.value.bankWire.bankName },
-                                accountHolderName = cloudSetting.accountHolderName.ifBlank { _payoutConfig.value.bankWire.accountHolderName },
-                                accountNumberOrIban = cloudSetting.accountNumberOrIban.ifBlank { _payoutConfig.value.bankWire.accountNumberOrIban },
-                                swiftBic = cloudSetting.swiftBic.ifBlank { _payoutConfig.value.bankWire.swiftBic },
-                                routingNumber = cloudSetting.routingNumber.ifBlank { _payoutConfig.value.bankWire.routingNumber },
-                                intermediaryBank = cloudSetting.intermediaryBank.ifBlank { _payoutConfig.value.bankWire.intermediaryBank }
-                            ),
+                            bankWire = updatedWire,
                             payPal = _payoutConfig.value.payPal.copy(
                                 paypalEmailOrId = cloudSetting.paypalEmailOrId.ifBlank { _payoutConfig.value.payPal.paypalEmailOrId },
                                 recipientName = cloudSetting.recipientName.ifBlank { _payoutConfig.value.payPal.recipientName },
@@ -1024,6 +1089,28 @@ class GlobalMarketViewModel(
                                 accountType = cloudSetting.accountType.ifBlank { _payoutConfig.value.payPal.accountType }
                             )
                         )
+                        _savedPayoutDestinations.value = _savedPayoutDestinations.value.map { dest ->
+                            if (dest.id == "dest_default_ing") dest.copy(bankWire = updatedWire) else dest
+                        }
+                    }
+
+                    val destinationsResult = firestoreRepo.listPayoutDestinations()
+                    destinationsResult.getOrNull()?.takeIf { it.isNotEmpty() }?.let { cloudDestinations ->
+                        val parsed = cloudDestinations.mapNotNull { (docId, setting) ->
+                            firestoreSettingToSavedDestination(docId, setting)
+                        }
+                        if (parsed.isNotEmpty()) {
+                            val merged = (_savedPayoutDestinations.value + parsed)
+                                .distinctBy { it.id }
+                            _savedPayoutDestinations.value = merged
+                            val addedStripeAccounts = parsed.mapNotNull { it.stripeExternalAccount }
+                            if (addedStripeAccounts.isNotEmpty()) {
+                                _stripePayoutState.value = _stripePayoutState.value.copy(
+                                    externalAccounts = (_stripePayoutState.value.externalAccounts + addedStripeAccounts)
+                                        .distinctBy { it.id }
+                                )
+                            }
+                        }
                     }
                 } catch (e: CancellationException) {
                     throw e
@@ -1102,7 +1189,7 @@ class GlobalMarketViewModel(
     private val _partnerDiscountPercent = MutableStateFlow(25)
     val partnerDiscountPercent: StateFlow<Int> = _partnerDiscountPercent.asStateFlow()
 
-    private val _partnerHostName = MutableStateFlow("J.P. Westerveld")
+    private val _partnerHostName = MutableStateFlow("Jürgen Paul Westerveld")
     val partnerHostName: StateFlow<String> = _partnerHostName.asStateFlow()
 
     private val _partnerHostEmail = MutableStateFlow("westerveldjp@gmail.com")
@@ -1111,7 +1198,7 @@ class GlobalMarketViewModel(
     private val _partnerHostIban = MutableStateFlow("NL43INGB0006372146")
     val partnerHostIban: StateFlow<String> = _partnerHostIban.asStateFlow()
 
-    private val _partnerHostBic = MutableStateFlow("INGBL2A")
+    private val _partnerHostBic = MutableStateFlow("INGBLA2XXX")
     val partnerHostBic: StateFlow<String> = _partnerHostBic.asStateFlow()
 
     private val _registeredPartners = MutableStateFlow<List<PartnerRegistrationEntity>>(emptyList())
@@ -1461,11 +1548,11 @@ class GlobalMarketViewModel(
             val partner = PartnerRegistrationEntity(
                 id = "partner_${System.currentTimeMillis()}",
                 businessName = businessName.ifBlank { "Westerveld Global Commerce BV" },
-                contactName = contactName.ifBlank { "J.P. Westerveld" },
+                contactName = contactName.ifBlank { "Jürgen Paul Westerveld" },
                 email = email.ifBlank { "westerveldjp@gmail.com" },
                 country = country.ifBlank { "Netherlands" },
                 iban = iban.ifBlank { "NL43INGB0006372146" },
-                bic = bic.ifBlank { "INGBL2A" },
+                bic = bic.ifBlank { "INGBLA2XXX" },
                 dealCode = _partnerDealCode.value,
                 discountPercent = 25,
                 merchantId = "JPW-GLABA-${(1000..9999).random()}",
@@ -1782,9 +1869,43 @@ class GlobalMarketViewModel(
         }
     }
 
-    // Merchant Payout State & Configuration (Bank Wire & PayPal)
+    // Merchant Payout State & Configuration (Bank Wire, PayPal & Saved Destinations)
     private val _payoutConfig = MutableStateFlow(MerchantPayoutConfig())
     val payoutConfig: StateFlow<MerchantPayoutConfig> = _payoutConfig.asStateFlow()
+
+    private val _savedPayoutDestinations = MutableStateFlow(
+        listOf(
+            SavedPayoutDestination(
+                id = "dest_default_ing",
+                label = "ING Bank N.V.",
+                method = PayoutMethodType.BANK_WIRE,
+                currencyCode = "EUR",
+                country = "Netherlands",
+                isDefault = true,
+                bankWire = BankWireDetails()
+            ),
+            SavedPayoutDestination(
+                id = "dest_default_paypal",
+                label = "PayPal Business",
+                method = PayoutMethodType.PAYPAL,
+                currencyCode = "USD",
+                country = "Netherlands",
+                isDefault = false,
+                payPal = PayPalDetails()
+            )
+        )
+    )
+    val savedPayoutDestinations: StateFlow<List<SavedPayoutDestination>> = _savedPayoutDestinations.asStateFlow()
+
+    val validatedBankHistory: StateFlow<List<ValidatedBankDestinationEntity>> =
+        repository.validatedBankDestinations.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+
+    private val _selectedSavedDestinationId = MutableStateFlow("dest_default_ing")
+    val selectedSavedDestinationId: StateFlow<String> = _selectedSavedDestinationId.asStateFlow()
 
     private val _isPayoutModalOpen = MutableStateFlow(false)
     val isPayoutModalOpen: StateFlow<Boolean> = _isPayoutModalOpen.asStateFlow()
@@ -1862,17 +1983,647 @@ class GlobalMarketViewModel(
 
     fun updateBankWireDetails(details: BankWireDetails) {
         _payoutConfig.value = _payoutConfig.value.copy(bankWire = details)
+        val activeId = _selectedSavedDestinationId.value
+        _savedPayoutDestinations.value = _savedPayoutDestinations.value.map { dest ->
+            if (dest.method == PayoutMethodType.BANK_WIRE && (dest.id == activeId || dest.id == "dest_default_ing")) {
+                dest.copy(
+                    label = details.bankName.ifBlank { dest.label },
+                    country = details.country.ifBlank { dest.country },
+                    bankWire = details
+                )
+            } else {
+                dest
+            }
+        }
+        recordValidatedBankWireAsync(
+            label = details.bankName,
+            details = details,
+            currencyCode = _payoutConfig.value.preferredCurrency
+        )
         syncPayoutConfigToFirestore(_payoutConfig.value)
     }
 
     fun updatePayPalDetails(details: PayPalDetails) {
         _payoutConfig.value = _payoutConfig.value.copy(payPal = details)
+        val activeId = _selectedSavedDestinationId.value
+        _savedPayoutDestinations.value = _savedPayoutDestinations.value.map { dest ->
+            if (dest.method == PayoutMethodType.PAYPAL && (dest.id == activeId || dest.id == "dest_default_paypal")) {
+                dest.copy(
+                    label = if (details.recipientName.isNotBlank()) "PayPal • ${details.recipientName}" else dest.label,
+                    payPal = details
+                )
+            } else {
+                dest
+            }
+        }
         syncPayoutConfigToFirestore(_payoutConfig.value)
     }
 
     fun updatePayoutConfig(config: MerchantPayoutConfig) {
         _payoutConfig.value = config
         syncPayoutConfigToFirestore(config)
+    }
+
+    fun useIbanAsPayoutDestination(
+        accountHolderName: String = "Jürgen Paul Westerveld",
+        iban: String = "NL43INGB0006372146",
+        swiftBic: String = "INGBLA2XXX",
+        bankName: String = "ING Bank N.V.",
+        country: String = "Netherlands",
+        currencyCode: String = "EUR"
+    ) {
+        val cleanIban = iban.trim().replace(" ", "").uppercase()
+        val cleanBic = swiftBic.trim().uppercase()
+        val cleanHolder = accountHolderName.trim().ifBlank { "Jürgen Paul Westerveld" }
+        val updatedWire = BankWireDetails(
+            bankName = bankName.trim().ifBlank { "ING Bank N.V." },
+            accountHolderName = cleanHolder,
+            accountNumberOrIban = cleanIban,
+            swiftBic = cleanBic,
+            routingNumber = cleanBic,
+            country = country.trim().ifBlank { "Netherlands" },
+            intermediaryBank = "ING Bank Amsterdam (SEPA)"
+        )
+        val existingMatch = _savedPayoutDestinations.value.firstOrNull {
+            it.method == PayoutMethodType.BANK_WIRE &&
+                it.bankWire?.accountNumberOrIban.equals(cleanIban, ignoreCase = true)
+        }
+        if (existingMatch != null) {
+            _savedPayoutDestinations.value = _savedPayoutDestinations.value.map { dest ->
+                if (dest.id == existingMatch.id) {
+                    dest.copy(
+                        label = updatedWire.bankName,
+                        currencyCode = currencyCode,
+                        country = updatedWire.country,
+                        isDefault = true,
+                        bankWire = updatedWire
+                    )
+                } else {
+                    dest.copy(isDefault = false)
+                }
+            }
+            _selectedSavedDestinationId.value = existingMatch.id
+            _payoutConfig.value = _payoutConfig.value.copy(
+                selectedMethod = PayoutMethodType.BANK_WIRE,
+                bankWire = updatedWire,
+                preferredCurrency = currencyCode
+            )
+            syncPayoutConfigToFirestore(_payoutConfig.value)
+        } else {
+            addBankWireDestination(
+                nickname = updatedWire.bankName,
+                bankName = updatedWire.bankName,
+                accountHolderName = updatedWire.accountHolderName,
+                accountNumberOrIban = updatedWire.accountNumberOrIban,
+                swiftBic = updatedWire.swiftBic,
+                routingNumber = updatedWire.routingNumber,
+                country = updatedWire.country,
+                currencyCode = currencyCode,
+                setAsActive = true
+            )
+        }
+    }
+
+    fun validateBankWireDetails(
+        details: BankWireDetails = _payoutConfig.value.bankWire
+    ): BankWireValidationResult {
+        return IbanBicValidator.validateBankWireDetails(
+            bankName = details.bankName,
+            accountHolderName = details.accountHolderName,
+            ibanOrAccount = details.accountNumberOrIban,
+            swiftBic = details.swiftBic
+        )
+    }
+
+    fun applySuggestedBicFix(bicFix: String = "INGBNL2AXXX") {
+        val cleanFix = IbanBicValidator.normalizeBic(bicFix)
+        if (cleanFix.isBlank()) return
+        val currentWire = _payoutConfig.value.bankWire
+        val updatedWire = currentWire.copy(
+            swiftBic = cleanFix,
+            routingNumber = if (currentWire.routingNumber.equals(currentWire.swiftBic, ignoreCase = true) || currentWire.routingNumber.isBlank()) {
+                cleanFix
+            } else {
+                currentWire.routingNumber
+            }
+        )
+        updateBankWireDetails(updatedWire)
+    }
+
+    private fun recordValidatedBankWireAsync(
+        label: String = "",
+        details: BankWireDetails,
+        currencyCode: String = _payoutConfig.value.preferredCurrency
+    ) {
+        val validation = validateBankWireDetails(details)
+        if (!validation.isValid) return
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                repository.recordValidatedBankDestination(
+                    label = label.ifBlank { details.bankName },
+                    bankName = details.bankName,
+                    accountHolderName = details.accountHolderName,
+                    iban = validation.ibanResult.normalizedIban,
+                    swiftBic = validation.bicResult.normalizedBic,
+                    routingNumber = details.routingNumber.ifBlank { validation.bicResult.normalizedBic },
+                    country = details.country,
+                    currencyCode = currencyCode
+                )
+            } catch (_: Exception) {}
+        }
+    }
+
+    fun saveCurrentBankWireToLocalHistory(label: String = ""): Boolean {
+        val details = _payoutConfig.value.bankWire
+        val validation = validateBankWireDetails(details)
+        if (!validation.isValid) return false
+        recordValidatedBankWireAsync(
+            label = label.ifBlank { details.bankName },
+            details = details,
+            currencyCode = _payoutConfig.value.preferredCurrency
+        )
+        return true
+    }
+
+    fun selectValidatedBankHistoryItem(item: ValidatedBankDestinationEntity) {
+        val wire = BankWireDetails(
+            bankName = item.bankName,
+            accountHolderName = item.accountHolderName,
+            accountNumberOrIban = item.iban,
+            swiftBic = item.swiftBic,
+            routingNumber = item.routingNumber.ifBlank { item.swiftBic },
+            country = item.country.ifBlank { "International" },
+            intermediaryBank = "${item.bankName} (${item.currencyCode} Clearing)"
+        )
+        val existingMatch = _savedPayoutDestinations.value.firstOrNull {
+            it.method == PayoutMethodType.BANK_WIRE &&
+                it.bankWire?.accountNumberOrIban.equals(item.iban, ignoreCase = true)
+        }
+        if (existingMatch != null) {
+            _savedPayoutDestinations.value = _savedPayoutDestinations.value.map { dest ->
+                if (dest.id == existingMatch.id) {
+                    dest.copy(
+                        label = item.label.ifBlank { item.bankName },
+                        currencyCode = item.currencyCode,
+                        country = wire.country,
+                        isDefault = true,
+                        bankWire = wire
+                    )
+                } else {
+                    dest.copy(isDefault = false)
+                }
+            }
+            _selectedSavedDestinationId.value = existingMatch.id
+        } else {
+            val destId = "dest_wire_hist_${item.id}"
+            val newDest = SavedPayoutDestination(
+                id = destId,
+                label = item.label.ifBlank { item.bankName },
+                method = PayoutMethodType.BANK_WIRE,
+                currencyCode = item.currencyCode,
+                country = wire.country,
+                isDefault = true,
+                bankWire = wire
+            )
+            _savedPayoutDestinations.value = _savedPayoutDestinations.value.map {
+                it.copy(isDefault = false)
+            } + newDest
+            _selectedSavedDestinationId.value = destId
+        }
+        _payoutConfig.value = _payoutConfig.value.copy(
+            selectedMethod = PayoutMethodType.BANK_WIRE,
+            bankWire = wire,
+            preferredCurrency = item.currencyCode
+        )
+        recordValidatedBankWireAsync(
+            label = item.label,
+            details = wire,
+            currencyCode = item.currencyCode
+        )
+        syncPayoutConfigToFirestore(_payoutConfig.value)
+    }
+
+    fun deleteValidatedBankHistoryItem(id: Long) {
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                repository.deleteValidatedBankDestination(id)
+            } catch (_: Exception) {}
+        }
+    }
+
+    fun clearValidatedBankHistory() {
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                repository.clearValidatedBankDestinations()
+            } catch (_: Exception) {}
+        }
+    }
+
+    fun addBankWireDestination(
+        nickname: String,
+        bankName: String,
+        accountHolderName: String,
+        accountNumberOrIban: String,
+        swiftBic: String,
+        routingNumber: String = "",
+        country: String = "United States",
+        currencyCode: String = "USD",
+        intermediaryBank: String = "",
+        setAsActive: Boolean = true
+    ): AddPayoutDestinationResult {
+        val cleanBank = bankName.trim()
+        val cleanHolder = accountHolderName.trim()
+        val cleanIban = IbanBicValidator.normalizeIban(accountNumberOrIban)
+        val cleanBic = IbanBicValidator.normalizeBic(swiftBic)
+        val cleanRouting = routingNumber.trim()
+        val cleanCountry = country.trim().ifBlank { "International" }
+        val resolvedCurrency = currencyCode.trim().uppercase().take(3).ifBlank { "USD" }
+
+        val validation = IbanBicValidator.validateBankWireDetails(
+            bankName = cleanBank,
+            accountHolderName = cleanHolder,
+            ibanOrAccount = cleanIban,
+            swiftBic = cleanBic
+        )
+        if (!validation.isValid) {
+            return AddPayoutDestinationResult.ValidationError(
+                validation.firstErrorMessage ?: "Invalid bank wire IBAN or SWIFT/BIC details"
+            )
+        }
+
+        val details = BankWireDetails(
+            bankName = cleanBank,
+            accountHolderName = cleanHolder,
+            accountNumberOrIban = validation.ibanResult.normalizedIban,
+            swiftBic = validation.bicResult.normalizedBic,
+            routingNumber = cleanRouting.ifBlank { validation.bicResult.normalizedBic },
+            country = cleanCountry,
+            intermediaryBank = intermediaryBank.trim().ifBlank { "$cleanBank ($resolvedCurrency Clearing)" }
+        )
+        val destId = "dest_wire_${UUID.randomUUID().toString().replace("-", "").take(10)}"
+        val resolvedLabel = nickname.trim().ifBlank {
+            "$cleanBank (••••${details.accountNumberOrIban.takeLast(4)})"
+        }
+        val newDest = SavedPayoutDestination(
+            id = destId,
+            label = resolvedLabel,
+            method = PayoutMethodType.BANK_WIRE,
+            currencyCode = resolvedCurrency,
+            country = cleanCountry,
+            isDefault = setAsActive,
+            bankWire = details
+        )
+        appendAndActivateDestination(newDest, setAsActive)
+        recordValidatedBankWireAsync(
+            label = resolvedLabel,
+            details = details,
+            currencyCode = resolvedCurrency
+        )
+        return AddPayoutDestinationResult.Success(newDest)
+    }
+
+    fun addPayPalDestination(
+        nickname: String,
+        paypalEmailOrId: String,
+        recipientName: String,
+        phoneOrPaypalMe: String = "",
+        accountType: String = "Business Premier",
+        currencyCode: String = "USD",
+        country: String = "Global",
+        setAsActive: Boolean = true
+    ): AddPayoutDestinationResult {
+        val cleanEmail = paypalEmailOrId.trim()
+        val cleanRecipient = recipientName.trim()
+        val cleanHandle = phoneOrPaypalMe.trim()
+        val resolvedCurrency = currencyCode.trim().uppercase().take(3).ifBlank { "USD" }
+        val cleanCountry = country.trim().ifBlank { "Global" }
+
+        val looksValidEmailOrHandle = (cleanEmail.contains("@") && cleanEmail.contains(".")) ||
+            cleanEmail.contains("paypal.me", ignoreCase = true)
+        if (!looksValidEmailOrHandle) {
+            return AddPayoutDestinationResult.ValidationError("Enter a valid PayPal email address or paypal.me handle")
+        }
+        if (cleanRecipient.isBlank()) {
+            return AddPayoutDestinationResult.ValidationError("Recipient name is required")
+        }
+
+        val details = PayPalDetails(
+            paypalEmailOrId = cleanEmail,
+            recipientName = cleanRecipient,
+            phoneOrPaypalMe = cleanHandle.ifBlank { cleanEmail },
+            accountType = accountType.trim().ifBlank { "Business" }
+        )
+        val destId = "dest_pp_${UUID.randomUUID().toString().replace("-", "").take(10)}"
+        val resolvedLabel = nickname.trim().ifBlank { "PayPal • $cleanRecipient" }
+        val newDest = SavedPayoutDestination(
+            id = destId,
+            label = resolvedLabel,
+            method = PayoutMethodType.PAYPAL,
+            currencyCode = resolvedCurrency,
+            country = cleanCountry,
+            isDefault = setAsActive,
+            payPal = details
+        )
+        appendAndActivateDestination(newDest, setAsActive)
+        return AddPayoutDestinationResult.Success(newDest)
+    }
+
+    fun addStripeExternalDestination(
+        nickname: String,
+        institutionOrBrand: String,
+        accountType: String = "bank_account",
+        accountOrCardNumber: String,
+        currencyCode: String = "USD",
+        countryCode: String = "US",
+        setAsActive: Boolean = true
+    ): AddPayoutDestinationResult {
+        val cleanLabel = institutionOrBrand.trim()
+        val trimmedInput = accountOrCardNumber.trim()
+        val normalizedType = if (accountType.equals("card", ignoreCase = true)) "card" else "bank_account"
+        val resolvedCurrency = currencyCode.trim().uppercase().take(3).ifBlank { "USD" }
+        val resolvedCountry = countryCode.trim().uppercase().take(2).ifBlank { "US" }
+
+        if (cleanLabel.isBlank()) {
+            return AddPayoutDestinationResult.ValidationError("Bank or card brand name is required")
+        }
+        val alphanum = trimmedInput.filter { it.isLetterOrDigit() }
+        if (alphanum.length < 4) {
+            return AddPayoutDestinationResult.ValidationError("Enter the last 4 digits or a Stripe ba_/card_ ID")
+        }
+
+        val last4 = alphanum.takeLast(4)
+        val externalId = if (trimmedInput.startsWith("ba_") || trimmedInput.startsWith("card_")) {
+            trimmedInput
+        } else {
+            val prefix = if (normalizedType == "card") "card_custom" else "ba_custom"
+            "${prefix}_${UUID.randomUUID().toString().replace("-", "").take(10)}"
+        }
+
+        val ext = StripeExternalAccount(
+            id = externalId,
+            type = normalizedType,
+            label = cleanLabel,
+            last4 = last4,
+            currencyCode = resolvedCurrency,
+            country = resolvedCountry,
+            status = "verified",
+            isDefaultForCurrency = setAsActive
+        )
+
+        val updatedAccounts = (_stripePayoutState.value.externalAccounts.filterNot { it.id == ext.id } + ext)
+        _stripePayoutState.value = _stripePayoutState.value.copy(
+            externalAccounts = updatedAccounts,
+            selectedDestinationId = if (setAsActive) ext.id else _stripePayoutState.value.selectedDestinationId,
+            selectedExternalAccountCurrencyCode = if (setAsActive) resolvedCurrency else _stripePayoutState.value.selectedExternalAccountCurrencyCode
+        )
+
+        val destId = "dest_stripe_${UUID.randomUUID().toString().replace("-", "").take(10)}"
+        val resolvedLabel = nickname.trim().ifBlank { "$cleanLabel ••••$last4" }
+        val newDest = SavedPayoutDestination(
+            id = destId,
+            label = resolvedLabel,
+            method = PayoutMethodType.STRIPE_PAYOUT,
+            currencyCode = resolvedCurrency,
+            country = resolvedCountry,
+            isDefault = setAsActive,
+            stripeExternalAccount = ext
+        )
+        appendAndActivateDestination(newDest, setAsActive)
+        return AddPayoutDestinationResult.Success(newDest)
+    }
+
+    private fun appendAndActivateDestination(destination: SavedPayoutDestination, setAsActive: Boolean) {
+        val currentList = _savedPayoutDestinations.value.map {
+            if (setAsActive) it.copy(isDefault = false) else it
+        }
+        _savedPayoutDestinations.value = currentList + destination
+
+        if (setAsActive) {
+            applyDestinationAsActive(destination)
+        }
+        syncSavedDestinationToFirestore(destination)
+    }
+
+    fun selectSavedPayoutDestination(destinationId: String) {
+        val target = _savedPayoutDestinations.value.firstOrNull { it.id == destinationId } ?: return
+        _savedPayoutDestinations.value = _savedPayoutDestinations.value.map {
+            it.copy(isDefault = it.id == destinationId)
+        }
+        applyDestinationAsActive(target)
+    }
+
+    private fun applyDestinationAsActive(target: SavedPayoutDestination) {
+        _selectedSavedDestinationId.value = target.id
+        when (target.method) {
+            PayoutMethodType.BANK_WIRE -> {
+                val wire = target.bankWire ?: _payoutConfig.value.bankWire
+                _payoutConfig.value = _payoutConfig.value.copy(
+                    selectedMethod = PayoutMethodType.BANK_WIRE,
+                    bankWire = wire,
+                    preferredCurrency = target.currencyCode
+                )
+            }
+            PayoutMethodType.PAYPAL -> {
+                val pp = target.payPal ?: _payoutConfig.value.payPal
+                _payoutConfig.value = _payoutConfig.value.copy(
+                    selectedMethod = PayoutMethodType.PAYPAL,
+                    payPal = pp,
+                    preferredCurrency = target.currencyCode
+                )
+            }
+            PayoutMethodType.STRIPE_PAYOUT -> {
+                target.stripeExternalAccount?.let { ext ->
+                    val existingAccounts = _stripePayoutState.value.externalAccounts
+                    val nextAccounts = if (existingAccounts.any { it.id == ext.id }) {
+                        existingAccounts
+                    } else {
+                        existingAccounts + ext
+                    }
+                    _stripePayoutState.value = _stripePayoutState.value.copy(
+                        externalAccounts = nextAccounts,
+                        selectedDestinationId = ext.id,
+                        selectedExternalAccountCurrencyCode = ext.currencyCode.uppercase()
+                    )
+                }
+                _payoutConfig.value = _payoutConfig.value.copy(
+                    selectedMethod = PayoutMethodType.STRIPE_PAYOUT,
+                    preferredCurrency = target.currencyCode
+                )
+            }
+        }
+        syncPayoutConfigToFirestore(_payoutConfig.value)
+    }
+
+    fun removePayoutDestination(destinationId: String): Boolean {
+        val current = _savedPayoutDestinations.value
+        if (current.size <= 1) return false
+        val removed = current.firstOrNull { it.id == destinationId } ?: return false
+        val remaining = current.filterNot { it.id == destinationId }
+        _savedPayoutDestinations.value = remaining
+
+        removed.stripeExternalAccount?.let { ext ->
+            if (ext.id.startsWith("ba_custom_") || ext.id.startsWith("card_custom_")) {
+                val updatedExt = _stripePayoutState.value.externalAccounts.filterNot { it.id == ext.id }
+                val nextSelectedDest = if (_stripePayoutState.value.selectedDestinationId == ext.id) {
+                    updatedExt.firstOrNull()?.id
+                } else {
+                    _stripePayoutState.value.selectedDestinationId
+                }
+                _stripePayoutState.value = _stripePayoutState.value.copy(
+                    externalAccounts = updatedExt,
+                    selectedDestinationId = nextSelectedDest
+                )
+            }
+        }
+
+        if (_selectedSavedDestinationId.value == destinationId) {
+            val fallback = remaining.first()
+            _savedPayoutDestinations.value = remaining.mapIndexed { idx, item ->
+                item.copy(isDefault = idx == 0)
+            }
+            applyDestinationAsActive(fallback)
+        }
+
+        val firestoreRepo = firestoreRepository
+        if (firestoreRepo != null) {
+            viewModelScope.launch {
+                try {
+                    firestoreRepo.deletePayoutDestination(destinationId)
+                } catch (_: Exception) {}
+            }
+        }
+        return true
+    }
+
+    private fun savedDestinationToFirestoreSetting(
+        destination: SavedPayoutDestination,
+        userId: String
+    ): FirestorePayoutSetting {
+        return when (destination.method) {
+            PayoutMethodType.BANK_WIRE -> {
+                val bw = destination.bankWire ?: BankWireDetails()
+                FirestorePayoutSetting(
+                    userId = userId,
+                    selectedMethod = "BANK_WIRE",
+                    bankName = bw.bankName,
+                    accountHolderName = bw.accountHolderName,
+                    accountNumberOrIban = bw.accountNumberOrIban,
+                    swiftBic = bw.swiftBic,
+                    routingNumber = bw.routingNumber,
+                    intermediaryBank = destination.label,
+                    recipientName = destination.country,
+                    accountType = destination.currencyCode
+                )
+            }
+            PayoutMethodType.PAYPAL -> {
+                val pp = destination.payPal ?: PayPalDetails()
+                FirestorePayoutSetting(
+                    userId = userId,
+                    selectedMethod = "PAYPAL",
+                    paypalEmailOrId = pp.paypalEmailOrId,
+                    recipientName = pp.recipientName,
+                    phoneOrPaypalMe = pp.phoneOrPaypalMe,
+                    accountType = pp.accountType,
+                    intermediaryBank = destination.label,
+                    swiftBic = destination.currencyCode
+                )
+            }
+            PayoutMethodType.STRIPE_PAYOUT -> {
+                val ext = destination.stripeExternalAccount
+                FirestorePayoutSetting(
+                    userId = userId,
+                    selectedMethod = "STRIPE_PAYOUT",
+                    bankName = ext?.label ?: destination.label,
+                    accountHolderName = destination.label,
+                    accountNumberOrIban = ext?.id.orEmpty(),
+                    swiftBic = destination.currencyCode,
+                    routingNumber = ext?.last4.orEmpty(),
+                    intermediaryBank = ext?.country ?: destination.country,
+                    accountType = ext?.type ?: "bank_account"
+                )
+            }
+        }
+    }
+
+    private fun firestoreSettingToSavedDestination(
+        docId: String,
+        setting: FirestorePayoutSetting
+    ): SavedPayoutDestination? {
+        return when (setting.selectedMethod.uppercase()) {
+            "BANK_WIRE" -> {
+                val currency = setting.accountType.takeIf { it.length == 3 } ?: "USD"
+                val country = setting.recipientName.ifBlank { "International" }
+                val bw = BankWireDetails(
+                    bankName = setting.bankName.ifBlank { "Bank Wire" },
+                    accountHolderName = setting.accountHolderName,
+                    accountNumberOrIban = setting.accountNumberOrIban,
+                    swiftBic = setting.swiftBic,
+                    routingNumber = setting.routingNumber,
+                    country = country,
+                    intermediaryBank = setting.intermediaryBank
+                )
+                SavedPayoutDestination(
+                    id = docId,
+                    label = setting.intermediaryBank.ifBlank { bw.bankName },
+                    method = PayoutMethodType.BANK_WIRE,
+                    currencyCode = currency,
+                    country = country,
+                    bankWire = bw
+                )
+            }
+            "PAYPAL" -> {
+                val currency = setting.swiftBic.takeIf { it.length == 3 } ?: "USD"
+                val pp = PayPalDetails(
+                    paypalEmailOrId = setting.paypalEmailOrId,
+                    recipientName = setting.recipientName,
+                    phoneOrPaypalMe = setting.phoneOrPaypalMe,
+                    accountType = setting.accountType.ifBlank { "Business" }
+                )
+                SavedPayoutDestination(
+                    id = docId,
+                    label = setting.intermediaryBank.ifBlank { "PayPal • ${pp.recipientName}" },
+                    method = PayoutMethodType.PAYPAL,
+                    currencyCode = currency,
+                    payPal = pp
+                )
+            }
+            "STRIPE_PAYOUT" -> {
+                val extId = setting.accountNumberOrIban.ifBlank { return null }
+                val currency = setting.swiftBic.takeIf { it.length == 3 } ?: "USD"
+                val ext = StripeExternalAccount(
+                    id = extId,
+                    type = setting.accountType.ifBlank { "bank_account" },
+                    label = setting.bankName.ifBlank { "Stripe External" },
+                    last4 = setting.routingNumber.takeLast(4).ifBlank { "0000" },
+                    currencyCode = currency,
+                    country = setting.intermediaryBank.ifBlank { "US" },
+                    status = "verified",
+                    isDefaultForCurrency = false
+                )
+                SavedPayoutDestination(
+                    id = docId,
+                    label = setting.accountHolderName.ifBlank { "${ext.label} ••••${ext.last4}" },
+                    method = PayoutMethodType.STRIPE_PAYOUT,
+                    currencyCode = currency,
+                    country = ext.country ?: "US",
+                    stripeExternalAccount = ext
+                )
+            }
+            else -> null
+        }
+    }
+
+    private fun syncSavedDestinationToFirestore(destination: SavedPayoutDestination) {
+        val firestoreRepo = firestoreRepository ?: return
+        viewModelScope.launch {
+            try {
+                val uid = firestoreRepo.requireUserId()
+                firestoreRepo.savePayoutDestination(
+                    destinationId = destination.id,
+                    setting = savedDestinationToFirestoreSetting(destination, uid)
+                )
+            } catch (_: Exception) {}
+        }
     }
 
     private fun syncPayoutConfigToFirestore(config: MerchantPayoutConfig) {
@@ -1964,6 +2715,8 @@ class GlobalMarketViewModel(
             PayoutMethodType.STRIPE_PAYOUT -> stripePayoutGateway.resolvedConnectedAccountId()
                 ?: _payoutConfig.value.bankWire.accountNumberOrIban
         },
+        swiftBicOverride: String? = null,
+        bankNameOverride: String? = null,
         notes: String? = null
     ): TransactionEntity {
         val currency = currencies.find { it.code.equals(currencyCode, ignoreCase = true) } ?: _selectedCurrency.value
@@ -2030,6 +2783,8 @@ class GlobalMarketViewModel(
         val feeVal = calculatePayoutFee(method, amountInUsd)
         val netUsd = (amountInUsd - feeVal).coerceAtLeast(0.0)
         val bankDetails = _payoutConfig.value.bankWire
+        val resolvedWireBankName = bankNameOverride?.trim()?.takeIf { it.isNotBlank() } ?: bankDetails.bankName
+        val resolvedWireBic = swiftBicOverride?.let { IbanBicValidator.normalizeBic(it) }?.takeIf { it.isNotBlank() } ?: bankDetails.swiftBic
 
         val payoutWireRecord = PayoutWireEntity(
             referenceCode = refCode,
@@ -2047,13 +2802,13 @@ class GlobalMarketViewModel(
             exchangeRate = currency.exchangeRate,
             recipientName = recipientName,
             bankName = when (method) {
-                PayoutMethodType.BANK_WIRE -> bankDetails.bankName
+                PayoutMethodType.BANK_WIRE -> resolvedWireBankName
                 PayoutMethodType.PAYPAL -> "PayPal Digital Wallet"
                 PayoutMethodType.STRIPE_PAYOUT -> "Stripe Treasury / Connected Bank"
             },
             ibanOrAccount = destinationIdentifier,
             swiftBic = when (method) {
-                PayoutMethodType.BANK_WIRE -> bankDetails.swiftBic
+                PayoutMethodType.BANK_WIRE -> resolvedWireBic
                 PayoutMethodType.PAYPAL -> "PAYPAL"
                 PayoutMethodType.STRIPE_PAYOUT -> "STRIPE"
             },
@@ -2077,6 +2832,20 @@ class GlobalMarketViewModel(
         repository.insertLog(logEntity)
         repository.insertSalesTransaction(salesRecord)
         repository.insertPayoutWire(payoutWireRecord)
+        if (method == PayoutMethodType.BANK_WIRE) {
+            try {
+                repository.recordValidatedBankDestination(
+                    label = resolvedWireBankName,
+                    bankName = resolvedWireBankName,
+                    accountHolderName = recipientName,
+                    iban = destinationIdentifier,
+                    swiftBic = resolvedWireBic,
+                    routingNumber = bankDetails.routingNumber,
+                    country = bankDetails.country,
+                    currencyCode = currency.code
+                )
+            } catch (_: Exception) {}
+        }
 
         // Sync to cloud Firestore when user is authenticated
         firestoreRepository?.let { firestoreRepo ->
@@ -2123,16 +2892,37 @@ class GlobalMarketViewModel(
             PayoutMethodType.STRIPE_PAYOUT -> stripePayoutGateway.resolvedConnectedAccountId()
                 ?: _payoutConfig.value.bankWire.accountNumberOrIban
         },
+        swiftBicOverride: String? = null,
+        bankNameOverride: String? = null,
         notes: String? = null,
+        onValidationError: (String) -> Unit = {},
         onSuccess: (TransactionEntity) -> Unit = {}
     ) {
+        if (method == PayoutMethodType.BANK_WIRE) {
+            val validation = IbanBicValidator.validateBankWireDetails(
+                bankName = bankNameOverride ?: _payoutConfig.value.bankWire.bankName,
+                accountHolderName = recipientName,
+                ibanOrAccount = destinationIdentifier,
+                swiftBic = swiftBicOverride ?: _payoutConfig.value.bankWire.swiftBic
+            )
+            if (!validation.isValid) {
+                onValidationError(validation.firstErrorMessage ?: "Invalid bank wire IBAN or SWIFT/BIC details")
+                return
+            }
+        }
         viewModelScope.launch {
             val entity = saveDisbursePayout(
                 method = method,
                 amountInUsd = amountInUsd,
                 currencyCode = currencyCode,
                 recipientName = recipientName,
-                destinationIdentifier = destinationIdentifier,
+                destinationIdentifier = if (method == PayoutMethodType.BANK_WIRE) {
+                    IbanBicValidator.normalizeIban(destinationIdentifier)
+                } else {
+                    destinationIdentifier
+                },
+                swiftBicOverride = swiftBicOverride,
+                bankNameOverride = bankNameOverride,
                 notes = notes
             )
             onSuccess(entity)
@@ -2192,7 +2982,11 @@ class GlobalMarketViewModel(
                     persistRemoteStripePayoutToRoom(remote)
                 }
                 val acct = verification.accountInfo
-                val externals = acct?.externalAccounts.orEmpty()
+                val remoteExternals = acct?.externalAccounts.orEmpty()
+                val customLocalExternals = _savedPayoutDestinations.value
+                    .mapNotNull { it.stripeExternalAccount }
+                    .filter { local -> remoteExternals.none { it.id == local.id } }
+                val externals = (remoteExternals + customLocalExternals).distinctBy { it.id }
                 val currentSelectedDest = _stripePayoutState.value.selectedDestinationId
                 val resolvedDest = if (currentSelectedDest != null && externals.any { it.id == currentSelectedDest }) {
                     currentSelectedDest
@@ -2660,6 +3454,18 @@ class GlobalMarketViewModel(
         _lastDisbursedPayoutReference.value = refCode
         val insertedId = repository.insertPayoutWire(wireEntity)
         repository.insertLog(logEntity)
+        try {
+            repository.recordValidatedBankDestination(
+                label = bankName,
+                bankName = bankName,
+                accountHolderName = recipientName,
+                iban = ibanOrAccount,
+                swiftBic = swiftBic,
+                routingNumber = _payoutConfig.value.bankWire.routingNumber,
+                country = country,
+                currencyCode = currency.code
+            )
+        } catch (_: Exception) {}
 
         firestoreRepository?.let { firestoreRepo ->
             try {
@@ -2693,8 +3499,19 @@ class GlobalMarketViewModel(
         swiftBic: String = _payoutConfig.value.bankWire.swiftBic,
         country: String = _payoutConfig.value.bankWire.country,
         notes: String? = null,
+        onValidationError: (String) -> Unit = {},
         onSuccess: (PayoutWireEntity) -> Unit = {}
     ) {
+        val validation = IbanBicValidator.validateBankWireDetails(
+            bankName = bankName,
+            accountHolderName = recipientName,
+            ibanOrAccount = ibanOrAccount,
+            swiftBic = swiftBic
+        )
+        if (!validation.isValid) {
+            onValidationError(validation.firstErrorMessage ?: "Invalid bank wire IBAN or SWIFT/BIC details")
+            return
+        }
         viewModelScope.launch {
             val saved = saveSimulatedBankWire(
                 amountInUsd = amountInUsd,
@@ -2703,8 +3520,8 @@ class GlobalMarketViewModel(
                 clearingRail = clearingRail,
                 recipientName = recipientName,
                 bankName = bankName,
-                ibanOrAccount = ibanOrAccount,
-                swiftBic = swiftBic,
+                ibanOrAccount = validation.ibanResult.normalizedIban,
+                swiftBic = validation.bicResult.normalizedBic,
                 country = country,
                 notes = notes
             )

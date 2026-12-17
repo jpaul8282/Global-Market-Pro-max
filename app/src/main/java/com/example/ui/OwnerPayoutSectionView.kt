@@ -44,6 +44,7 @@ import com.example.data.PayoutWireEntity
 import com.example.data.TransactionLogEntity
 import com.example.ui.theme.*
 import com.example.util.CurrencyFormatter
+import com.example.util.IbanBicValidator
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -66,6 +67,9 @@ fun OwnerPayoutSectionView(
 
     val profile by viewModel.userProfile.collectAsStateWithLifecycle()
     val payoutConfig by viewModel.payoutConfig.collectAsStateWithLifecycle()
+    val savedDestinations by viewModel.savedPayoutDestinations.collectAsStateWithLifecycle()
+    val validatedBankHistory by viewModel.validatedBankHistory.collectAsStateWithLifecycle()
+    val selectedSavedDestId by viewModel.selectedSavedDestinationId.collectAsStateWithLifecycle()
     val transactions by viewModel.transactions.collectAsStateWithLifecycle()
     val transactionLogs by viewModel.transactionLogs.collectAsStateWithLifecycle()
     val payoutWireHistory by viewModel.payoutWireHistory.collectAsStateWithLifecycle()
@@ -125,6 +129,8 @@ fun OwnerPayoutSectionView(
     var isSimulatingWire by remember { mutableStateOf(false) }
     var lastSuccessRef by remember { mutableStateOf<String?>(null) }
     var showEditCredentialsDialog by remember { mutableStateOf(false) }
+    var showAddDestinationDialog by remember { mutableStateOf(false) }
+    var addDestinationInitialMethod by remember { mutableStateOf(PayoutMethodType.BANK_WIRE) }
     var showPayoutExportDialog by remember { mutableStateOf(false) }
 
     val listState = rememberLazyListState()
@@ -157,33 +163,48 @@ fun OwnerPayoutSectionView(
     }
     val calculatedFee = viewModel.calculatePayoutFee(activeMethod, parsedAmount)
     val netDisbursement = (parsedAmount - calculatedFee).coerceAtLeast(0.0)
+    val bankWireValidation = remember(payoutConfig.bankWire) {
+        viewModel.validateBankWireDetails(payoutConfig.bankWire)
+    }
 
     val triggerQuickSimulatedWire: () -> Unit = {
-        val simAmount = if (parsedAmount > 0.0) parsedAmount else 250.0
-        isSimulatingWire = true
-        scope.launch {
-            delay(350)
-            viewModel.simulateBankWireTransfer(
-                amountInUsd = simAmount,
-                currencyCode = selectedPayoutCurrency.code,
-                method = "IDEAL",
-                clearingRail = "iDEAL / SEPA Instant",
-                recipientName = payoutConfig.bankWire.accountHolderName,
-                bankName = payoutConfig.bankWire.bankName,
-                ibanOrAccount = payoutConfig.bankWire.accountNumberOrIban,
-                swiftBic = payoutConfig.bankWire.swiftBic,
-                country = payoutConfig.bankWire.country,
-                notes = "Simulated iDEAL & ING Bank SEPA wire",
-                onSuccess = { saved ->
-                    lastSuccessRef = saved.referenceCode
-                    isSimulatingWire = false
-                    Toast.makeText(
-                        context,
-                        "Simulated Bank Wire ${saved.referenceCode} saved!",
-                        Toast.LENGTH_SHORT
-                    ).show()
-                }
-            )
+        if (!bankWireValidation.isValid) {
+            Toast.makeText(
+                context,
+                bankWireValidation.firstErrorMessage ?: "Fix IBAN / SWIFT BIC details before simulating wire",
+                Toast.LENGTH_LONG
+            ).show()
+        } else {
+            val simAmount = if (parsedAmount > 0.0) parsedAmount else 250.0
+            isSimulatingWire = true
+            scope.launch {
+                delay(350)
+                viewModel.simulateBankWireTransfer(
+                    amountInUsd = simAmount,
+                    currencyCode = selectedPayoutCurrency.code,
+                    method = "IDEAL",
+                    clearingRail = "iDEAL / SEPA Instant",
+                    recipientName = payoutConfig.bankWire.accountHolderName,
+                    bankName = payoutConfig.bankWire.bankName,
+                    ibanOrAccount = payoutConfig.bankWire.accountNumberOrIban,
+                    swiftBic = payoutConfig.bankWire.swiftBic,
+                    country = payoutConfig.bankWire.country,
+                    notes = "Simulated iDEAL & ING Bank SEPA wire",
+                    onValidationError = { err ->
+                        isSimulatingWire = false
+                        Toast.makeText(context, err, Toast.LENGTH_LONG).show()
+                    },
+                    onSuccess = { saved ->
+                        lastSuccessRef = saved.referenceCode
+                        isSimulatingWire = false
+                        Toast.makeText(
+                            context,
+                            "Simulated Bank Wire ${saved.referenceCode} saved!",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                )
+            }
         }
     }
 
@@ -807,6 +828,23 @@ fun OwnerPayoutSectionView(
                         }
                         item {
                             FilledTonalButton(
+                                onClick = {
+                                    addDestinationInitialMethod = activeMethod
+                                    showAddDestinationDialog = true
+                                },
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("payout_hub_btn_add_destination"),
+                                shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp)
+                            ) {
+                                Icon(imageVector = Icons.Default.Add, contentDescription = null, modifier = Modifier.size(15.dp))
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text("Add Destination", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                        item {
+                            FilledTonalButton(
                                 onClick = { showEditCredentialsDialog = true },
                                 modifier = Modifier
                                     .height(48.dp)
@@ -1074,6 +1112,102 @@ fun OwnerPayoutSectionView(
                         }
                     }
 
+                    // Validation Status Banner (ISO 13616 IBAN / ISO 9362 BIC)
+                    if (bankWireValidation.isValid) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = CleanSuccessContainer,
+                            border = BorderStroke(1.dp, CleanSuccess.copy(alpha = 0.4f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("owner_ing_validation_valid_badge")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.CheckCircle,
+                                    contentDescription = "IBAN and BIC verified",
+                                    tint = CleanSuccess,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = "IBAN (MOD-97) & SWIFT/BIC Verified • Ready for SEPA/Wire Payouts",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = CleanSuccess
+                                )
+                            }
+                        }
+                    } else {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = CleanDangerContainer,
+                            border = BorderStroke(1.dp, CleanDanger.copy(alpha = 0.5f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("owner_ing_validation_banner")
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Warning,
+                                        contentDescription = "Bank wire validation error",
+                                        tint = CleanDanger,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        text = bankWireValidation.firstErrorMessage ?: "Invalid IBAN or SWIFT/BIC details",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = CleanDanger
+                                    )
+                                }
+                                bankWireValidation.bicResult.suggestedFix?.let { suggestedBic ->
+                                    Button(
+                                        onClick = {
+                                            viewModel.applySuggestedBicFix(suggestedBic)
+                                            Toast.makeText(
+                                                context,
+                                                "Updated SWIFT/BIC to $suggestedBic",
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        },
+                                        shape = RoundedCornerShape(10.dp),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = CleanDanger,
+                                            contentColor = Color.White
+                                        ),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .defaultMinSize(minHeight = 48.dp)
+                                            .testTag("owner_ing_fix_bic_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.AutoFixHigh,
+                                            contentDescription = "Apply suggested BIC",
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = "Fix BIC → $suggestedBic",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     // Quick Action: Pre-fill & switch to Wire or Disburse
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -1086,11 +1220,19 @@ fun OwnerPayoutSectionView(
                                 if (availablePayoutBalanceUsd > 0.0) {
                                     payoutAmountInput = String.format(Locale.US, "%.2f", availablePayoutBalanceUsd)
                                 }
-                                Toast.makeText(context, "Selected ING Bank (${payoutConfig.bankWire.accountNumberOrIban})", Toast.LENGTH_SHORT).show()
+                                if (!bankWireValidation.isValid) {
+                                    Toast.makeText(
+                                        context,
+                                        bankWireValidation.firstErrorMessage ?: "Fix IBAN / BIC details before disbursing",
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                } else {
+                                    Toast.makeText(context, "Selected ING Bank (${payoutConfig.bankWire.accountNumberOrIban})", Toast.LENGTH_SHORT).show()
+                                }
                             },
                             modifier = Modifier
                                 .weight(1f)
-                                .height(44.dp),
+                                .defaultMinSize(minHeight = 48.dp),
                             shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = CleanOrange,
@@ -1108,7 +1250,7 @@ fun OwnerPayoutSectionView(
 
                         OutlinedButton(
                             onClick = { showEditCredentialsDialog = true },
-                            modifier = Modifier.height(44.dp),
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                             shape = RoundedCornerShape(12.dp),
                             border = BorderStroke(1.dp, CleanBorder)
                         ) {
@@ -1139,6 +1281,14 @@ fun OwnerPayoutSectionView(
                     viewModel.selectPayoutMethod(PayoutMethodType.BANK_WIRE)
                 },
                 onInstantDisburseRequested = { fullAmount ->
+                    if (!bankWireValidation.isValid) {
+                        Toast.makeText(
+                            context,
+                            bankWireValidation.firstErrorMessage ?: "Fix IBAN / SWIFT BIC before disbursing",
+                            Toast.LENGTH_LONG
+                        ).show()
+                        return@OwnerPayoutLiveTelemetryView
+                    }
                     activeMethod = PayoutMethodType.BANK_WIRE
                     viewModel.selectPayoutMethod(PayoutMethodType.BANK_WIRE)
                     payoutAmountInput = String.format(Locale.US, "%.2f", fullAmount)
@@ -1152,6 +1302,10 @@ fun OwnerPayoutSectionView(
                             recipientName = payoutConfig.bankWire.accountHolderName,
                             destinationIdentifier = payoutConfig.bankWire.accountNumberOrIban,
                             notes = "Instant live vault settlement to ${payoutConfig.bankWire.bankName} (${payoutConfig.bankWire.swiftBic})",
+                            onValidationError = { err ->
+                                isDisbursing = false
+                                Toast.makeText(context, err, Toast.LENGTH_LONG).show()
+                            },
                             onSuccess = {
                                 lastSuccessRef = viewModel.lastDisbursedPayoutReference.value ?: "PO-LIVE-SETTLED"
                                 isDisbursing = false
@@ -1186,6 +1340,10 @@ fun OwnerPayoutSectionView(
                 onSelectCurrencyCoin = { code ->
                     selectedPayoutCurrency = viewModel.findAnyCurrencyInfo(code)
                     viewModel.selectStripeExternalAccountCurrency(code)
+                },
+                onAddDestination = {
+                    addDestinationInitialMethod = PayoutMethodType.STRIPE_PAYOUT
+                    showAddDestinationDialog = true
                 },
                 onExecuteStripePayout = {
                     viewModel.executeLiveStripePayout(
@@ -1497,6 +1655,28 @@ fun OwnerPayoutSectionView(
                         }
                     }
 
+                    // Saved Destinations Switcher + Add Destination button
+                    SavedPayoutDestinationsStrip(
+                        destinations = savedDestinations,
+                        selectedDestinationId = selectedSavedDestId,
+                        onSelectDestination = { dest ->
+                            viewModel.selectSavedPayoutDestination(dest.id)
+                            activeMethod = dest.method
+                            selectedPayoutCurrency = viewModel.findAnyCurrencyInfo(dest.currencyCode)
+                            Toast.makeText(context, "Active destination: ${dest.label}", Toast.LENGTH_SHORT).show()
+                        },
+                        onAddDestinationClick = {
+                            addDestinationInitialMethod = activeMethod
+                            showAddDestinationDialog = true
+                        },
+                        onRemoveDestination = { dest ->
+                            if (viewModel.removePayoutDestination(dest.id)) {
+                                Toast.makeText(context, "Removed ${dest.label}", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        scopeTag = "owner_dest"
+                    )
+
                     // B. Active Destination Credential Preview
                     Surface(
                         shape = RoundedCornerShape(16.dp),
@@ -1568,6 +1748,138 @@ fun OwnerPayoutSectionView(
                         }
                     }
 
+                    if (activeMethod == PayoutMethodType.BANK_WIRE) {
+                        if (bankWireValidation.isValid) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = CleanSuccessContainer,
+                                border = BorderStroke(1.dp, CleanSuccess.copy(alpha = 0.4f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("owner_wire_validation_valid_badge")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.CheckCircle,
+                                        contentDescription = "IBAN and BIC validated",
+                                        tint = CleanSuccess,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = "IBAN & BIC Verified (ISO 13616 / 9362)",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = CleanSuccess
+                                    )
+                                }
+                            }
+                        } else {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = CleanDangerContainer,
+                                border = BorderStroke(1.dp, CleanDanger.copy(alpha = 0.45f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("owner_wire_validation_banner")
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Warning,
+                                            contentDescription = "Validation error",
+                                            tint = CleanDanger,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(
+                                            text = bankWireValidation.firstErrorMessage ?: "Invalid bank wire IBAN or BIC",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = CleanDanger
+                                        )
+                                    }
+                                    bankWireValidation.bicResult.suggestedFix?.let { suggestedBic ->
+                                        OutlinedButton(
+                                            onClick = {
+                                                viewModel.applySuggestedBicFix(suggestedBic)
+                                                Toast.makeText(
+                                                    context,
+                                                    "Applied valid SWIFT/BIC: $suggestedBic",
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
+                                            },
+                                            shape = RoundedCornerShape(10.dp),
+                                            border = BorderStroke(1.dp, CleanDanger),
+                                            colors = ButtonDefaults.outlinedButtonColors(contentColor = CleanDanger),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .defaultMinSize(minHeight = 48.dp)
+                                                .testTag("owner_wire_fix_bic_button")
+                                        ) {
+                                            Text(
+                                                text = "Fix BIC → $suggestedBic",
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        val canSaveOwnerCurrent = bankWireValidation.isValid && validatedBankHistory.none {
+                            it.iban.equals(bankWireValidation.ibanResult.normalizedIban, ignoreCase = true) &&
+                                it.swiftBic.equals(bankWireValidation.bicResult.normalizedBic, ignoreCase = true)
+                        }
+                        ValidatedIbanBicHistorySection(
+                            history = validatedBankHistory,
+                            activeIban = payoutConfig.bankWire.accountNumberOrIban,
+                            activeBic = payoutConfig.bankWire.swiftBic,
+                            onSelectDestination = { item ->
+                                viewModel.selectValidatedBankHistoryItem(item)
+                                activeMethod = PayoutMethodType.BANK_WIRE
+                                selectedPayoutCurrency = viewModel.findAnyCurrencyInfo(item.currencyCode)
+                                Toast.makeText(
+                                    context,
+                                    "Selected ${item.label} (${item.iban})",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            },
+                            onDeleteDestination = { item ->
+                                viewModel.deleteValidatedBankHistoryItem(item.id)
+                                Toast.makeText(
+                                    context,
+                                    "Removed ${item.label} from local history",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            },
+                            canSaveCurrent = canSaveOwnerCurrent,
+                            onSaveCurrentClick = {
+                                if (viewModel.saveCurrentBankWireToLocalHistory()) {
+                                    Toast.makeText(
+                                        context,
+                                        "Saved ${payoutConfig.bankWire.accountNumberOrIban} to local history",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                            },
+                            onClearHistory = {
+                                viewModel.clearValidatedBankHistory()
+                                Toast.makeText(context, "Cleared local IBAN/BIC history", Toast.LENGTH_SHORT).show()
+                            },
+                            scopeTag = "owner_iban_history"
+                        )
+                    }
+
                     // Inline Stripe Live Speed & Destination Controls when Stripe Live is active
                     AnimatedVisibility(visible = activeMethod == PayoutMethodType.STRIPE_PAYOUT) {
                         Column(
@@ -1632,7 +1944,11 @@ fun OwnerPayoutSectionView(
                                 scopeTag = "disburse",
                                 destinationTagPrefix = "disburse_stripe_dest_",
                                 includeAutoDestinationOption = false,
-                                compact = true
+                                compact = true,
+                                onAddDestination = {
+                                    addDestinationInitialMethod = PayoutMethodType.STRIPE_PAYOUT
+                                    showAddDestinationDialog = true
+                                }
                             )
                         }
                     }
@@ -1896,6 +2212,14 @@ fun OwnerPayoutSectionView(
                                 )
                                 return@Button
                             }
+                            if (activeMethod == PayoutMethodType.BANK_WIRE && !bankWireValidation.isValid) {
+                                Toast.makeText(
+                                    context,
+                                    bankWireValidation.firstErrorMessage ?: "Fix IBAN / SWIFT BIC details before disbursing",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                                return@Button
+                            }
                             isDisbursing = true
                             scope.launch {
                                 delay(600) // Quick smooth UI transition
@@ -1914,6 +2238,10 @@ fun OwnerPayoutSectionView(
                                     recipientName = recipient,
                                     destinationIdentifier = destination,
                                     notes = notes,
+                                    onValidationError = { err ->
+                                        isDisbursing = false
+                                        Toast.makeText(context, err, Toast.LENGTH_LONG).show()
+                                    },
                                     onSuccess = { _ ->
                                         lastSuccessRef = viewModel.lastDisbursedPayoutReference.value ?: "PO-SETTLED"
                                         isDisbursing = false
@@ -2201,6 +2529,19 @@ fun OwnerPayoutSectionView(
             allRecords = payoutWireHistory,
             currencyFormatter = currencyFormatter,
             onDismiss = { showPayoutExportDialog = false }
+        )
+    }
+
+    // 8. ADD PAYOUT DESTINATION MODAL
+    if (showAddDestinationDialog) {
+        AddPayoutDestinationDialog(
+            viewModel = viewModel,
+            initialMethod = addDestinationInitialMethod,
+            onDismiss = { showAddDestinationDialog = false },
+            onDestinationAdded = { added ->
+                activeMethod = added.method
+                selectedPayoutCurrency = viewModel.findAnyCurrencyInfo(added.currencyCode)
+            }
         )
     }
 }
@@ -2534,6 +2875,16 @@ fun OwnerEditCredentialsDialog(
     var paypalEmail by remember { mutableStateOf(currentConfig.payPal.paypalEmailOrId) }
     var paypalRecipient by remember { mutableStateOf(currentConfig.payPal.recipientName) }
     var paypalMe by remember { mutableStateOf(currentConfig.payPal.phoneOrPaypalMe) }
+    var saveAttemptError by remember { mutableStateOf<String?>(null) }
+
+    val wireValidation = remember(bankName, accountHolder, ibanOrAccount, swiftBic) {
+        IbanBicValidator.validateBankWireDetails(
+            bankName = bankName,
+            accountHolderName = accountHolder,
+            ibanOrAccount = ibanOrAccount,
+            swiftBic = swiftBic
+        )
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -2552,6 +2903,24 @@ fun OwnerEditCredentialsDialog(
                     .padding(vertical = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                if (!saveAttemptError.isNullOrBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = CleanDangerContainer,
+                        border = BorderStroke(1.dp, CleanDanger.copy(alpha = 0.45f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("edit_creds_error_banner")
+                    ) {
+                        Text(
+                            text = saveAttemptError.orEmpty(),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = CleanDanger,
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
+                }
                 Text(
                     text = "BANK WIRE (SWIFT / IBAN / ACH)",
                     fontSize = 11.sp,
@@ -2560,32 +2929,78 @@ fun OwnerEditCredentialsDialog(
                 )
                 OutlinedTextField(
                     value = bankName,
-                    onValueChange = { bankName = it },
+                    onValueChange = {
+                        bankName = it
+                        saveAttemptError = null
+                    },
                     label = { Text("Bank Name") },
+                    isError = wireValidation.bankNameError != null,
+                    supportingText = wireValidation.bankNameError?.let { err -> { Text(err, fontSize = 10.sp) } },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = accountHolder,
-                    onValueChange = { accountHolder = it },
+                    onValueChange = {
+                        accountHolder = it
+                        saveAttemptError = null
+                    },
                     label = { Text("Account Holder") },
+                    isError = wireValidation.holderError != null,
+                    supportingText = wireValidation.holderError?.let { err -> { Text(err, fontSize = 10.sp) } },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = ibanOrAccount,
-                    onValueChange = { ibanOrAccount = it },
+                    onValueChange = {
+                        ibanOrAccount = it
+                        saveAttemptError = null
+                    },
                     label = { Text("IBAN or Account Number") },
+                    isError = !wireValidation.ibanResult.isValid,
+                    supportingText = {
+                        if (wireValidation.ibanResult.isValid) {
+                            Text("Valid ISO 13616 IBAN", color = CleanSuccess, fontSize = 10.sp)
+                        } else {
+                            Text(
+                                text = wireValidation.ibanResult.errorMessage.orEmpty(),
+                                color = CleanDanger,
+                                fontSize = 10.sp,
+                                modifier = Modifier.testTag("edit_creds_iban_error")
+                            )
+                        }
+                    },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("edit_creds_iban_input")
                 )
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = swiftBic,
-                        onValueChange = { swiftBic = it },
+                        onValueChange = {
+                            swiftBic = it.uppercase()
+                            saveAttemptError = null
+                        },
                         label = { Text("SWIFT / BIC") },
+                        isError = !wireValidation.bicResult.isValid,
+                        supportingText = {
+                            if (wireValidation.bicResult.isValid) {
+                                Text("Valid ISO 9362 BIC", color = CleanSuccess, fontSize = 10.sp)
+                            } else {
+                                Text(
+                                    text = wireValidation.bicResult.errorMessage.orEmpty(),
+                                    color = CleanDanger,
+                                    fontSize = 10.sp,
+                                    modifier = Modifier.testTag("edit_creds_bic_error")
+                                )
+                            }
+                        },
                         singleLine = true,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("edit_creds_bic_input")
                     )
                     OutlinedTextField(
                         value = routingNumber,
@@ -2594,6 +3009,30 @@ fun OwnerEditCredentialsDialog(
                         singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
+                }
+                wireValidation.bicResult.suggestedFix?.let { suggestedBic ->
+                    OutlinedButton(
+                        onClick = {
+                            swiftBic = suggestedBic
+                            if (routingNumber.isBlank() || routingNumber.equals(currentConfig.bankWire.swiftBic, ignoreCase = true)) {
+                                routingNumber = suggestedBic
+                            }
+                            saveAttemptError = null
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, CleanDanger),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = CleanDanger),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("edit_creds_fix_bic_button")
+                    ) {
+                        Text(
+                            text = "Apply Valid BIC: $suggestedBic",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                 }
 
                 HorizontalDivider(color = CleanBorderSubtle, modifier = Modifier.padding(vertical = 4.dp))
@@ -2630,34 +3069,45 @@ fun OwnerEditCredentialsDialog(
         confirmButton = {
             Button(
                 onClick = {
+                    if (!wireValidation.isValid) {
+                        saveAttemptError = wireValidation.firstErrorMessage
+                            ?: "Please enter a valid IBAN and 8 or 11-character SWIFT/BIC"
+                        return@Button
+                    }
                     viewModel.updateBankWireDetails(
                         BankWireDetails(
-                            bankName = bankName,
-                            accountHolderName = accountHolder,
-                            accountNumberOrIban = ibanOrAccount,
-                            swiftBic = swiftBic,
-                            routingNumber = routingNumber,
-                            country = bankCountry
+                            bankName = bankName.trim(),
+                            accountHolderName = accountHolder.trim(),
+                            accountNumberOrIban = wireValidation.ibanResult.normalizedIban,
+                            swiftBic = wireValidation.bicResult.normalizedBic,
+                            routingNumber = routingNumber.trim().ifBlank { wireValidation.bicResult.normalizedBic },
+                            country = bankCountry.trim()
                         )
                     )
                     viewModel.updatePayPalDetails(
                         PayPalDetails(
-                            paypalEmailOrId = paypalEmail,
-                            recipientName = paypalRecipient,
-                            phoneOrPaypalMe = paypalMe
+                            paypalEmailOrId = paypalEmail.trim(),
+                            recipientName = paypalRecipient.trim(),
+                            phoneOrPaypalMe = paypalMe.trim()
                         )
                     )
                     Toast.makeText(context, "Owner payout credentials saved!", Toast.LENGTH_SHORT).show()
                     onDismiss()
                 },
                 shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = CleanPrimary)
+                colors = ButtonDefaults.buttonColors(containerColor = CleanPrimary),
+                modifier = Modifier
+                    .defaultMinSize(minHeight = 48.dp)
+                    .testTag("edit_creds_save_button")
             ) {
                 Text("Save Credentials", fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+            ) {
                 Text("Cancel", color = CleanTextSecondary)
             }
         }

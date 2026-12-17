@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalance
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CreditCard
@@ -182,7 +183,8 @@ fun ExternalAccountsCurrencyCoinsSection(
     scopeTag: String = "stripe_ext",
     destinationTagPrefix: String = "stripe_dest_",
     includeAutoDestinationOption: Boolean = true,
-    compact: Boolean = false
+    compact: Boolean = false,
+    onAddDestination: (() -> Unit)? = null
 ) {
     var searchQuery by remember { mutableStateOf("") }
     var activeFilter by remember { mutableStateOf("ALL") }
@@ -321,7 +323,7 @@ fun ExternalAccountsCurrencyCoinsSection(
             }
 
             // Linked Stripe External Accounts (with Currency Coins)
-            if (externalAccounts.isNotEmpty()) {
+            if (externalAccounts.isNotEmpty() || onAddDestination != null) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
                         text = "LINKED EXTERNAL BANK & CARD ACCOUNTS (${externalAccounts.size})",
@@ -424,6 +426,38 @@ fun ExternalAccountsCurrencyCoinsSection(
                                             maxLines = 1
                                         )
                                     }
+                                }
+                            }
+                        }
+
+                        if (onAddDestination != null) {
+                            Surface(
+                                onClick = onAddDestination,
+                                shape = RoundedCornerShape(12.dp),
+                                color = CleanPrimaryContainer,
+                                border = BorderStroke(1.dp, CleanPrimary),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .height(48.dp)
+                                    .testTag("${destinationTagPrefix}add_button")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Add,
+                                        contentDescription = "Add payout destination",
+                                        tint = CleanPrimary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = "Add Destination",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = CleanPrimary
+                                    )
                                 }
                             }
                         }

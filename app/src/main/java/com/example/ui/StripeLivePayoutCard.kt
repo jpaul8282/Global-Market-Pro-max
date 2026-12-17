@@ -98,7 +98,8 @@ fun StripeLivePayoutCard(
     modifier: Modifier = Modifier,
     onVerifyConnection: () -> Unit = onSyncStripe,
     onSelectDestination: (String?) -> Unit = {},
-    onSelectCurrencyCoin: (String) -> Unit = {}
+    onSelectCurrencyCoin: (String) -> Unit = {},
+    onAddDestination: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
 
@@ -517,7 +518,8 @@ fun StripeLivePayoutCard(
                 scopeTag = "stripe_card",
                 destinationTagPrefix = "stripe_dest_",
                 includeAutoDestinationOption = true,
-                compact = true
+                compact = true,
+                onAddDestination = onAddDestination
             )
 
             // 3. Speed Rail Selector (Standard vs Instant)

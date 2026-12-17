@@ -141,6 +141,7 @@ fun StripeDashboardScreen(
     var payoutCurrency by remember { mutableStateOf(selectedCurrency) }
     var isCurrencyMenuExpanded by remember { mutableStateOf(false) }
     var payoutDescription by remember { mutableStateOf("GlobalMarket Pro Stripe Settlement") }
+    var showAddDestinationDialog by remember { mutableStateOf(false) }
     val parsedAmount = payoutAmountInput.toDoubleOrNull() ?: 0.0
 
     val stripeRoomRecords = remember(payoutWireHistory) {
@@ -158,6 +159,17 @@ fun StripeDashboardScreen(
         ) {
             viewModel.triggerVerifyStripeConnection()
         }
+    }
+
+    if (showAddDestinationDialog) {
+        AddPayoutDestinationDialog(
+            viewModel = viewModel,
+            initialMethod = PayoutMethodType.STRIPE_PAYOUT,
+            onDismiss = { showAddDestinationDialog = false },
+            onDestinationAdded = { added ->
+                payoutCurrency = viewModel.findAnyCurrencyInfo(added.currencyCode)
+            }
+        )
     }
 
     LazyColumn(
@@ -720,7 +732,8 @@ fun StripeDashboardScreen(
                         scopeTag = "stripe_ui",
                         destinationTagPrefix = "stripe_ui_dest_",
                         includeAutoDestinationOption = true,
-                        compact = false
+                        compact = false,
+                        onAddDestination = { showAddDestinationDialog = true }
                     )
 
                     OutlinedTextField(

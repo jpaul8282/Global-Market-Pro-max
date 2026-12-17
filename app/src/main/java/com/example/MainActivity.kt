@@ -60,8 +60,11 @@ import com.example.data.FirestoreRepository
 import com.example.data.PaymentHandler
 import com.example.data.TransactionEntity
 import com.example.data.TransactionRepository
+import com.example.ui.AddPayoutDestinationDialog
 import com.example.ui.AppLanguage
 import com.example.ui.AuthScreen
+import com.example.ui.SavedPayoutDestinationsStrip
+import com.example.ui.ValidatedIbanBicHistorySection
 import com.example.ui.attemptAutoSignIn
 import com.example.ui.signOutUser
 import androidx.compose.runtime.withFrameNanos
@@ -98,6 +101,7 @@ import com.example.ui.UserProfile
 import com.example.ui.theme.*
 import com.example.util.CurrencyFormatter
 import com.example.util.CurrencyUtils
+import com.example.util.IbanBicValidator
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -151,7 +155,8 @@ class MainActivity : ComponentActivity() {
                         database.salesTerminalDao(),
                         database.inventoryProductDao(),
                         database.salesTransactionDao(),
-                        database.payoutWireDao()
+                        database.payoutWireDao(),
+                        database.validatedBankDestinationDao()
                     )
                     val firestoreDb = try {
                         FirebaseFirestore.getInstance(firestoreDbId)
@@ -2777,9 +2782,22 @@ fun EnhancedAccountSettingsView(
             }
         }
 
-        // 3.5. Merchant Payout Methods (Bank Wire & PayPal)
+        // 3.5. Merchant Payout Methods (Bank Wire, PayPal & Saved Destinations)
         item {
             val payoutConfig by viewModel.payoutConfig.collectAsStateWithLifecycle()
+            val savedDestinations by viewModel.savedPayoutDestinations.collectAsStateWithLifecycle()
+            val validatedBankHistory by viewModel.validatedBankHistory.collectAsStateWithLifecycle()
+            val selectedSavedId by viewModel.selectedSavedDestinationId.collectAsStateWithLifecycle()
+            var showAddDestinationDialog by remember { mutableStateOf(false) }
+
+            if (showAddDestinationDialog) {
+                AddPayoutDestinationDialog(
+                    viewModel = viewModel,
+                    initialMethod = payoutConfig.selectedMethod,
+                    onDismiss = { showAddDestinationDialog = false }
+                )
+            }
+
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(24.dp),
@@ -2879,6 +2897,168 @@ fun EnhancedAccountSettingsView(
                             }
                         }
                     }
+
+                    if (payoutConfig.selectedMethod == PayoutMethodType.BANK_WIRE) {
+                        val settingsWireValidation = remember(payoutConfig.bankWire) {
+                            IbanBicValidator.validateBankWireDetails(
+                                bankName = payoutConfig.bankWire.bankName,
+                                accountHolderName = payoutConfig.bankWire.accountHolderName,
+                                ibanOrAccount = payoutConfig.bankWire.accountNumberOrIban,
+                                swiftBic = payoutConfig.bankWire.swiftBic
+                            )
+                        }
+                        if (settingsWireValidation.isValid) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = CleanSuccessContainer,
+                                border = BorderStroke(1.dp, CleanSuccess.copy(alpha = 0.4f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("settings_wire_validation_valid_badge")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.CheckCircle,
+                                        contentDescription = "IBAN and BIC verified",
+                                        tint = CleanSuccess,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = "IBAN & SWIFT/BIC Verified (ISO 13616 / 9362)",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = CleanSuccess
+                                    )
+                                }
+                            }
+                        } else {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = CleanDangerContainer,
+                                border = BorderStroke(1.dp, CleanDanger.copy(alpha = 0.45f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("settings_wire_validation_banner")
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Warning,
+                                            contentDescription = "Bank wire validation error",
+                                            tint = CleanDanger,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(
+                                            text = settingsWireValidation.firstErrorMessage.orEmpty(),
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = CleanDanger
+                                        )
+                                    }
+                                    settingsWireValidation.bicResult.suggestedFix?.let { suggestedBic ->
+                                        OutlinedButton(
+                                            onClick = {
+                                                viewModel.applySuggestedBicFix(suggestedBic)
+                                                Toast.makeText(
+                                                    context,
+                                                    "Applied valid SWIFT/BIC: $suggestedBic",
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
+                                            },
+                                            shape = RoundedCornerShape(10.dp),
+                                            border = BorderStroke(1.dp, CleanDanger),
+                                            colors = ButtonDefaults.outlinedButtonColors(contentColor = CleanDanger),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .defaultMinSize(minHeight = 48.dp)
+                                                .testTag("settings_wire_fix_bic_button")
+                                        ) {
+                                            Text(
+                                                text = "Fix BIC → $suggestedBic",
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    SavedPayoutDestinationsStrip(
+                        destinations = savedDestinations,
+                        selectedDestinationId = selectedSavedId,
+                        onSelectDestination = { dest ->
+                            viewModel.selectSavedPayoutDestination(dest.id)
+                            Toast.makeText(context, "Active destination: ${dest.label}", Toast.LENGTH_SHORT).show()
+                        },
+                        onAddDestinationClick = { showAddDestinationDialog = true },
+                        onRemoveDestination = { dest ->
+                            if (viewModel.removePayoutDestination(dest.id)) {
+                                Toast.makeText(context, "Removed ${dest.label}", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        scopeTag = "settings_dest"
+                    )
+
+                    val settingsValidation = remember(payoutConfig.bankWire) {
+                        IbanBicValidator.validateBankWireDetails(
+                            bankName = payoutConfig.bankWire.bankName,
+                            accountHolderName = payoutConfig.bankWire.accountHolderName,
+                            ibanOrAccount = payoutConfig.bankWire.accountNumberOrIban,
+                            swiftBic = payoutConfig.bankWire.swiftBic
+                        )
+                    }
+                    val canSaveSettingsCurrent = settingsValidation.isValid && validatedBankHistory.none {
+                        it.iban.equals(settingsValidation.ibanResult.normalizedIban, ignoreCase = true) &&
+                            it.swiftBic.equals(settingsValidation.bicResult.normalizedBic, ignoreCase = true)
+                    }
+                    ValidatedIbanBicHistorySection(
+                        history = validatedBankHistory,
+                        activeIban = payoutConfig.bankWire.accountNumberOrIban,
+                        activeBic = payoutConfig.bankWire.swiftBic,
+                        onSelectDestination = { item ->
+                            viewModel.selectValidatedBankHistoryItem(item)
+                            Toast.makeText(
+                                context,
+                                "Active destination: ${item.label} (${item.iban})",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        },
+                        onDeleteDestination = { item ->
+                            viewModel.deleteValidatedBankHistoryItem(item.id)
+                            Toast.makeText(
+                                context,
+                                "Removed ${item.label} from local history",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        },
+                        canSaveCurrent = canSaveSettingsCurrent,
+                        onSaveCurrentClick = {
+                            if (viewModel.saveCurrentBankWireToLocalHistory()) {
+                                Toast.makeText(
+                                    context,
+                                    "Saved ${payoutConfig.bankWire.accountNumberOrIban} to local history",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        },
+                        onClearHistory = {
+                            viewModel.clearValidatedBankHistory()
+                            Toast.makeText(context, "Cleared local IBAN/BIC history", Toast.LENGTH_SHORT).show()
+                        },
+                        scopeTag = "settings_iban_history"
+                    )
 
                     // Action buttons
                     Column(

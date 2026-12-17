@@ -7,4 +7,8 @@
     <string name="paymentsheet_launch_sim_cta">Simulate PaymentSheet Checkout</string>
     <string name="paymentsheet_launch_native_cta">Launch Native Stripe Sheet</string>
     <string name="main_checkout_button">Checkout</string>
+    <string name="add_payout_destination_title">Add Payout Destination</string>
+    <string name="add_payout_destination_subtitle">Save a bank wire, PayPal wallet, or Stripe external account</string>
+    <string name="add_payout_destination_cta">Add Destination</string>
+    <string name="save_destination_cta">Save Destination</string>
 </resources>
